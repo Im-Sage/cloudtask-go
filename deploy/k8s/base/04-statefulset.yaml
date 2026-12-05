@@ -6,6 +6,7 @@ metadata:
   namespace: cloudtask-dev
 
 spec:
+  # 指定一个 Headless Service，让 StatefulSet 里的每个 Pod 都有稳定的 DNS 名称。
   serviceName: postgres-hl
 
   replicas: 1
