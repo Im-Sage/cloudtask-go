@@ -1,0 +1,37 @@
+apiVersion: apps/v1
+kind: Deployment
+
+metadata:
+  name: day07-nginx
+
+spec:  # 期望状态
+  replicas: 3
+
+  selector:
+    matchLabels:
+      app: day07-nginx
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+      
+
+  template:
+    metadata:
+      labels:
+        app: day07-nginx
+
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:alpine
+          ports:
+            - containerPort: 80
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:  # 运行上限
+              cpu: 200m
+              memory: 128Mi

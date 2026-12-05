@@ -1,0 +1,50 @@
+apiVersion: apps/v1
+kind: Deployment
+
+metadata:
+  name: day09-web
+
+spec:
+  replicas: 3
+
+  selector:
+    matchLabels:
+      app: day09-web
+
+  template:
+    metadata:
+      labels:
+        app: day09-web
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:alpine
+          imagePullPolicy: IfNotPresent
+
+          command: ["/bin/sh", "-c"]
+
+          # hostname的作用是获取当前Pod默认主机名
+          args:
+            - |
+              echo "$(hostname)" > /usr/share/nginx/html/index.html
+              echo "ready" > /usr/share/nginx/html/ready.html
+              exec nginx -g 'daemon off;'
+
+          ports:
+            - name: http
+              containerPort: 80
+
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "32Mi"
+            limits:
+              cpu: "200m"
+              memory: "128Mi"
+          
+          readinessProbe:
+            httpGet:
+              path: /ready.html
+              port: http
+            periodSeconds: 2
+            failureThreshold: 2

@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: Pod
+
+metadata:
+  name: day06-restart
+
+spec:
+  restartPolicy: Never
+
+  containers:
+    - name: crash-demo
+      image: busybox:1.37
+
+      command: ["/bin/sh", "-c"]
+
+      args:
+        - |
+          echo "Container started"
+          date
+          sleep 5
+          echo "Simulating application failure"
+          exit 1
