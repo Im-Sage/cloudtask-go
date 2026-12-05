@@ -1,0 +1,6 @@
+kind: Cluster  # 描述kind集群配置对象
+apiVersion: kind.x-k8s.io/v1alpha4    # kind配置格式的API版本
+
+nodes:  # 本质上一个node就是一台机器
+  - role: control-plane
+  - role: worker

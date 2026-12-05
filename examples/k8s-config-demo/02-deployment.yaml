@@ -1,0 +1,57 @@
+apiVersion: apps/v1
+kind: Deployment
+
+metadata:
+  name: config-probe
+  namespace: day10-config
+
+spec:
+  replicas: 1
+
+  selector:
+    matchLabels:
+      app: config-probe
+
+  template:
+    metadata:
+      labels:
+        app: config-probe
+
+    spec:
+      containers:
+        - name: config-probe
+          image: busybox:1.37
+          imagePullPolicy: IfNotPresent
+
+          command:
+            - /bin/sh
+            - -c
+
+          args:
+            - |
+              echo "HTTP_ADDR=${HTTP_ADDR}"
+              echo "PG_MAX_CONNS=${PG_MAX_CONNS}"
+              echo "REDIS_ADDR=${REDIS_ADDR}"
+
+              if [ -n "${DATABASE_URL}" ]; then
+                echo "DATABASE_URL is configured"
+              else
+                echo "DATABASE_URL is missing"
+                exit 1
+              fi
+
+              if [ -n "${REDIS_PASSWORD}" ]; then
+                echo "REDIS_PASSWORD is configured"
+              else
+                echo "REDIS_PASSWORD is missing"
+                exit 1
+              fi
+
+              sleep 3600
+
+          envFrom:
+            - configMapRef:
+                name: cloudtask-runtime
+
+            - secretRef:
+                name: cloudtask-credentials

@@ -1,0 +1,19 @@
+# 创建PVC
+apiVersion: v1
+kind: PersistentVolumeClaim
+
+metadata:
+  name: cloudtask-data
+  namespace: day11-storage
+
+spec:
+  storageClassName: cloudtask-local-retain
+
+  accessModes:
+    - ReadWriteOnce
+
+  volumeMode: Filesystem
+
+  resources:
+    requests:
+      storage: 1Gi

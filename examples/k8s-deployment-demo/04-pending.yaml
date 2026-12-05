@@ -1,0 +1,27 @@
+apiVersion: apps/v1
+kind: Deployment
+
+metadata:
+  name: day07-pending
+
+spec:
+  replicas: 1
+
+  selector:
+    matchLabels:
+      app: day07-pending
+
+  template:
+    metadata:
+      labels:
+        app: day07-pending
+
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:alpine
+
+          resources:
+            requests:
+              cpu: "1000"
+              memory: "32Mi"

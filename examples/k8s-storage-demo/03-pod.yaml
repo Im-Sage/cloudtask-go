@@ -1,0 +1,32 @@
+apiVersion: v1
+kind: Pod
+
+metadata:
+  name: storage-writer
+  namespace: day11-storage
+
+spec:
+  containers:
+    - name: writer
+      image: busybox:1.37
+
+      command:
+        - /bin/sh
+        - -c
+
+      args:
+        - |
+          mkdir -p /data
+
+          echo "CloudTask persistence test $(date)" >> /data/persistence.txt
+
+          echo "Data written successfully"
+
+          sleep 3600
+      volumeMounts:
+        - name: persistent-data
+          mountPath: /data
+  volumes:
+    - name: persistent-data
+      persistentVolumeClaim:
+        claimName: cloudtask-data

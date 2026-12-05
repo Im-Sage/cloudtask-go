@@ -1,0 +1,24 @@
+apiVersion: v1
+kind: Pod
+
+metadata:
+  name: day06-cloudtask-image
+
+spec:
+  restartPolicy: Never
+
+  containers:
+    - name: cloudtask
+      image: cloudtask-api:day6-local
+      imagePullPolicy: Never  # 这里是关键，只取本地存储的镜像
+      # 如果是IfNotPresent，worker上的容器运行时就会使用自己节点上已有的镜像创建容器
+      # control-plane 上的那份镜像这次用不到。
+
+      command: ["/bin/sh", "-c"]
+
+      args:
+        - |
+          id
+          test -x /app/cloudtask-api || exit 1
+          echo "CloudTask binary is executable"
+          sleep 3600

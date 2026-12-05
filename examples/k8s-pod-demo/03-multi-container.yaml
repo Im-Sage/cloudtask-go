@@ -1,0 +1,50 @@
+apiVersion: v1
+kind: Pod
+
+metadata:
+  name: day06-multi
+
+spec:
+  restartPolicy: Always
+
+  volumes:
+    - name: shared-data
+      emptyDir: {}
+
+  initContainers:
+    - name: prepare-data
+      image: busybox:1.37
+      command: ["/bin/sh", "-c"]
+      args:
+        - |
+          echo "Hello from Init Container" > /data/index.html
+          echo "Initialization completed"
+
+      volumeMounts:   # 将指定Volume挂载到容器中
+        - name: shared-data
+          mountPath: /data  # 挂载到容器内部位置
+
+  containers:
+    - name: web
+      image: busybox:1.37
+
+      command: ["httpd"]
+      args: ["-f", "-p", "8080", "-h", "/www"]
+
+      ports:
+        - containerPort: 8080
+
+      volumeMounts:
+        - name: shared-data
+          mountPath: /www
+          readOnly: true
+
+    - name: client
+      image: busybox:1.37
+
+      command: ["sleep"]
+      args: ["3600"]
+
+      volumeMounts:
+        - name: shared-data
+          mountPath: /shared
