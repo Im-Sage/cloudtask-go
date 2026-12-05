@@ -1,0 +1,12 @@
+apiVersion: storage.k8s.io/v1
+kind: StorageClass  # 属于集群资源，不属于NameSpace
+
+metadata:
+  name: cloudtask-local-retain
+
+provisioner: rancher.io/local-path
+
+reclaimPolicy: Retain
+
+# 若当前还没有pod使用PVC，k8s会等待第一个消费者Pod创建并参与调度
+volumeBindingMode: WaitForFirstConsumer
