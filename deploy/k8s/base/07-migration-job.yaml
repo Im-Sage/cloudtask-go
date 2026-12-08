@@ -1,0 +1,60 @@
+apiVersion: batch/v1
+kind: Job
+
+# 这个Job告诉k8s：创建一个临时Pod，用里面的psql连接现有的PostgreSQL，执行一次SQL文件，然后退出
+
+metadata:
+  name: cloudtask-migrate-v1
+  namespace: cloudtask-dev
+
+spec:
+  # Job 层：失败后的重试限制，以及整个任务的总时限
+  backoffLimit: 3
+  activeDeadlineSeconds: 300
+
+  template:
+    spec:
+      # Pod 层：容器失败后，由 Job 决定是否创建新 Pod 重试
+      restartPolicy: Never
+
+      containers:
+        - name: migrate
+          image: postgres:17
+
+          # 容器启动后运行 psql；遇到 SQL 错误就以失败状态退出
+          command: ["psql"]
+          args: ["-v", "ON_ERROR_STOP=1", "-f", "/migrations/000001_init.up.sql"]
+
+          env:
+            # 这里的postgre是Service名
+            - name: PGHOST
+              value: postgres
+            - name: PGPORT
+              value: "5432"
+            - name: PGDATABASE
+              valueFrom:
+                configMapKeyRef:
+                  name: postgres-config
+                  key: POSTGRES_DB
+            - name: PGUSER
+              valueFrom:
+                configMapKeyRef:
+                  name: postgres-config
+                  key: POSTGRES_USER
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-secret
+                  key: POSTGRES_PASSWORD
+          # 容器层：把名为 migrations 的卷挂到 /migrations
+          volumeMounts:
+            - name: migrations
+              mountPath: /migrations  # 将pod中migration的卷挂载到这个目录
+              readOnly: true
+      # Pod 层：声明 migrations 这个卷来自哪个 ConfigMap
+      volumes:
+        # 给这个卷起一个Pod内使用的名字
+        - name: migrations
+          configMap:
+          # configMap的名称，并不是键
+            name: cloudtask-migration
