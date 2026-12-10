@@ -64,6 +64,17 @@ func (s *TaskService) CreateTask(
 				task.ID, err)
 		}
 	}
+	// 创建任务成功之后，如果之前存在旧的空值缓存，删除之前空缓存
+	if s.taskCache != nil {
+		invaliddateCtx, cancel := context.WithTimeout(
+			context.WithoutCancel(ctx), 100*time.Millisecond,
+		)
+		defer cancel()
+
+		if err := s.taskCache.DeleteTask(invaliddateCtx, task.ID); err != nil {
+			log.Printf("任务已创建，删除缓存失败：id=%d err=%v", task.ID, err)
+		}
+	}
 
 	return task, nil
 }
@@ -147,33 +158,60 @@ func (s *TaskService) GetTaskByID(
 				return nil, ctx.Err()
 			}
 
-			task, err := s.taskRepository.GetTaskByID(ctx, id)
-			// 这里task可能不存在，如果多次访问不存在task这就是缓存穿透
-			// 解决方法：既然PostgreSQL确认某个任务不存在，就可以把任务不存这个结果也缓存起来
-			// 另外一个方案是布隆过滤器
-			if errors.Is(err, repository.ErrTaskNotFound) {
-				// 判断是否启用了缓存
-				if s.taskCache != nil {
-					// 数据库中task不存在，在cache中缓存一个空值
-					if err := s.taskCache.SetNotFound(ctx, id); err != nil {
-						log.Printf("空值写入缓存失败：%v", err)
-						// return model.Task{}, err  redis宕机时，空值会写入失败，本质上还是任务不存在，
-					}
-				}
-				// / 无论缓存是否写入成功，都保留数据库的“任务不存在”结果。
-				return model.Task{}, err
-			}
-			if err != nil {
-				return model.Task{}, err
-			}
-			// 数据库查询成功后回填
+			var token string
 			if s.taskCache != nil {
-				// 将task写进Redis, Redis写入失败不应该影响数据库查询结果
-				if err := s.taskCache.SetEntry(ctx, id, task); err != nil {
-					log.Printf("写入redis失败：%v", err)
+				var cacheErr error
+				// 先登记本次查询的令牌，如果此时有该任务的keytoken则为""
+				token, cacheErr = s.taskCache.BeginFill(ctx, id)
+				if cacheErr != nil {
+					log.Printf("领取缓存回填令牌失败：id=%d err=%v", id, cacheErr)
 				}
 			}
-			return task, nil
+			task, dbErr := s.taskRepository.GetTaskByID(ctx, id)
+			if dbErr != nil && !errors.Is(dbErr, repository.ErrTaskNotFound) {
+				return model.Task{}, dbErr
+			}
+
+			// 如果拿到了令牌，即使用BeginFill成功用SetNX占到了坑，当前请求拥有回填资格
+			if token != "" {
+				var cachedTask *model.Task
+				if dbErr == nil {
+					cachedTask = &task
+				}
+				if _, cacheErr := s.taskCache.FinishFill(ctx, id, token, cachedTask); cacheErr != nil {
+					log.Printf("任务缓存回填失败：id=%d err=%v", id, cacheErr)
+				}
+			}
+
+			return task, dbErr
+
+			// task, err := s.taskRepository.GetTaskByID(ctx, id)
+			// // 这里task可能不存在，如果多次访问不存在task这就是缓存穿透
+			// // 解决方法：既然PostgreSQL确认某个任务不存在，就可以把任务不存这个结果也缓存起来
+			// // 另外一个方案是布隆过滤器
+			// if errors.Is(err, repository.ErrTaskNotFound) {
+			// 	// 判断是否启用了缓存
+			// 	if s.taskCache != nil {
+			// 		// 数据库中task不存在，在cache中缓存一个空值
+			// 		if err := s.taskCache.SetNotFound(ctx, id); err != nil {
+			// 			log.Printf("空值写入缓存失败：%v", err)
+			// 			// return model.Task{}, err  redis宕机时，空值会写入失败，本质上还是任务不存在，
+			// 		}
+			// 	}
+			// 	// / 无论缓存是否写入成功，都保留数据库的“任务不存在”结果。
+			// 	return model.Task{}, err
+			// }
+			// if err != nil {
+			// 	return model.Task{}, err
+			// }
+			// // 数据库查询成功后回填
+			// if s.taskCache != nil {
+			// 	// 将task写进Redis, Redis写入失败不应该影响数据库查询结果
+			// 	if err := s.taskCache.SetEntry(ctx, id, task); err != nil {
+			// 		log.Printf("写入redis失败：%v", err)
+			// 	}
+			// }
+			// return task, nil
 		})
 	if err != nil {
 		return model.Task{}, err

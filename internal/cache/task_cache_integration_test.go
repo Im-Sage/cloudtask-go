@@ -41,6 +41,81 @@ func newRedis(t *testing.T) *redis.Client {
 	return rdb
 }
 
+func TestTaskCache_Fill(t *testing.T) {
+	cache := NewTaskCache(newRedis(t))
+	for _, name := range []string{"task", "missing", "stale_task", "stale_missing"} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			id := time.Now().UnixNano()
+			task := model.Task{ID: id, Title: "更新前"}
+			var data *model.Task
+			if name == "task" || name == "stale_task" {
+				data = &task
+			}
+			tokenA, err := cache.BeginFill(ctx, id)
+			if err != nil || tokenA == "" {
+				t.Fatalf("A 领取令牌失败：token=%q err=%v", tokenA, err)
+			}
+			defer func() {
+				cleanupCtx, stop := context.WithTimeout(context.Background(), time.Second)
+				defer stop()
+				if err := cache.DeleteTask(cleanupCtx, id); err != nil {
+					t.Errorf("清理测试 key：%v", err)
+				}
+			}()
+			result, err := cache.GetResult(ctx, id)
+			if err != nil || result.Hit {
+				t.Fatalf("loading 应视为未命中：result=%+v err=%v", result, err)
+			}
+			other, err := cache.BeginFill(ctx, id)
+			if err != nil || other != "" {
+				t.Fatalf("令牌被占用时应返回空串：token=%q err=%v", other, err)
+			}
+			if name == "task" || name == "missing" {
+				ok, err := cache.FinishFill(ctx, id, tokenA, data)
+				if err != nil || !ok {
+					t.Fatalf("有效令牌应允许回填：ok=%v err=%v", ok, err)
+				}
+				got, err := cache.GetResult(ctx, id)
+				if err != nil || !got.Hit || got.Exists != (data != nil) {
+					t.Fatalf("回填后的 Hit 或 Exists 不符：result=%+v err=%v", got, err)
+				}
+				if data != nil && got.Task.Title != data.Title {
+					t.Fatalf("任务标题为 %q，期望 %q", got.Task.Title, data.Title)
+				}
+				return
+			}
+
+			// B 提交后删除同一个 key，A 手里的数据已经过时。
+			if err := cache.DeleteTask(ctx, id); err != nil {
+				t.Fatal(err)
+			}
+			ok, err := cache.FinishFill(ctx, id, tokenA, data)
+			if err != nil || ok {
+				t.Fatalf("key 被删除后应拒绝 A：ok=%v err=%v", ok, err)
+			}
+			tokenC, err := cache.BeginFill(ctx, id)
+			if err != nil || tokenC == "" || tokenC == tokenA {
+				t.Fatalf("C 应取得新令牌：token=%q err=%v", tokenC, err)
+			}
+			ok, err = cache.FinishFill(ctx, id, tokenA, data)
+			if err != nil || ok {
+				t.Fatalf("C 持有令牌时应拒绝 A：ok=%v err=%v", ok, err)
+			}
+			latest := model.Task{ID: id, Title: "更新后"}
+			ok, err = cache.FinishFill(ctx, id, tokenC, &latest)
+			if err != nil || !ok {
+				t.Fatalf("C 的令牌应仍然有效：ok=%v err=%v", ok, err)
+			}
+			got, err := cache.GetResult(ctx, id)
+			if err != nil || !got.Hit || !got.Exists || got.Task.Title != latest.Title {
+				t.Fatalf("应读到最新任务：result=%+v err=%v", got, err)
+			}
+		})
+	}
+}
+
 // 查询不存在的Key
 func TestTaskCache_GetResult_MissingKey(t *testing.T) {
 	rdb := newRedis(t)

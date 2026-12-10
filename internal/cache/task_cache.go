@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Im-Sage/cloudtask-go/internal/model"
+	"github.com/google/uuid"
 	"github.com/joho/godotenv"
 	"github.com/redis/go-redis/v9"
 )
@@ -57,6 +59,54 @@ func randomTTL(base, maxJitter time.Duration) time.Duration {
 	return base + time.Duration(rand.Int64N(int64(maxJitter)))
 }
 
+// BeginFill 在查数据库前尝试领取回填令牌。返回空串表示本次只查库。
+func (c *TaskCache) BeginFill(ctx context.Context, id int64) (string, error) {
+	redisCtx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel()
+
+	token := "loading:" + uuid.NewString()
+	key := taskKey2(int(id))
+	ok, err := c.client.SetNX(redisCtx, key, token, 3*time.Second).Result()
+	if err != nil || !ok {
+		return "", err // 该请求没有回填缓存的资格
+	}
+	return token, nil // 有回填缓存的资格
+}
+
+// ~= 是不等于的意思
+
+var fillIfOwner = redis.NewScript(`
+    if redis.call("GET", KEYS[1]) ~= ARGV[1] then
+        return 0
+    end
+    redis.call("SET", KEYS[1], ARGV[2], "PX", ARGV[3])
+    return 1
+`)
+
+// FinishFill 仅在令牌仍有效时回填。task 为 nil 表示数据库确认任务不存在。
+func (c *TaskCache) FinishFill(
+	ctx context.Context, id int64, token string, task *model.Task,
+) (bool, error) {
+	if token == "" {
+		return false, nil
+	}
+
+	data, err := json.Marshal(taskCacheEntry{Exists: task != nil, Task: task})
+	if err != nil {
+		return false, err
+	}
+
+	redisCtx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel()
+
+	ttl := randomTTL(10*time.Second, 60*time.Second)
+	key := taskKey2(int(id))
+	n, err := fillIfOwner.Run(
+		redisCtx, c.client, []string{key}, token, data, ttl.Milliseconds(),
+	).Int64()
+	return n == 1, err
+}
+
 // 从cache中读取task
 func (c *TaskCache) GetResult(ctx context.Context, id int64) (TaskCacheResult, error) {
 	key := taskKey2(int(id))
@@ -76,6 +126,10 @@ func (c *TaskCache) GetResult(ctx context.Context, id int64) (TaskCacheResult, e
 			Exists: false,
 			Task:   model.Task{},
 		}, err
+	}
+	// loading 表示当前有人正在查库，其他请求读到它时按缓存未命中处理
+	if bytes.HasPrefix(data, []byte("loading:")) {
+		return TaskCacheResult{Hit: false}, nil
 	}
 	var entry taskCacheEntry
 	if err := json.Unmarshal(data, &entry); err != nil {
