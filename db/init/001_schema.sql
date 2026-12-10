@@ -34,5 +34,8 @@ CREATE TABLE IF NOT EXISTS task_events (
 CREATE INDEX IF NOT EXISTS idx_task_status_created_at
     ON tasks (status, created_at DESC);
 
+CREATE INDEX IF NOT EXISTS idx_tasks_status_id
+    ON tasks (status, id DESC);
+
 CREATE INDEX IF NOT EXISTS idx_task_events_task_id_created_at
     ON task_events (task_id, created_at DESC);

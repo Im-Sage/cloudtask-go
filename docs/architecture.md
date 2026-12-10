@@ -69,10 +69,11 @@ erDiagram
 | 索引 | 键 | 用途 |
 | --- | --- | --- |
 | tasks 主键 | id | 单任务查找和更新定位 |
+| idx_tasks_status_id | status, id DESC | HTTP 任务列表按状态筛选、按 ID 倒序分页 |
 | idx_task_status_created_at | status, created_at DESC | 状态筛选及时间排序实验 |
 | idx_task_events_task_id_created_at | task_id, created_at DESC | 单任务事件查询与排序 |
 
-HTTP 列表实际按 id DESC 排序，与任务联合索引的时间排序不同；是否采用某索引由优化器根据查询和统计信息决定。
+优化器根据查询和统计信息选择执行计划。
 
 ## 3. 任务更新与事件的原子性
 

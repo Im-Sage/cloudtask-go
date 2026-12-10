@@ -117,10 +117,12 @@ jobs:
           # job.services.postgres.id是 GitHub Actions 提供的 PostgreSQL 容器 ID。
       - name: Initialize PostgreSQL schema
         run: |
-          docker exec -i -e PGPASSWORD=ci_test_password \
-            "${{ job.services.postgres.id }}" \
-            psql -h 127.0.0.1 -U app -d cloudtask_test -v ON_ERROR_STOP=1 \
-            < ./db/migrations/000001_init.up.sql
+          for migration in ./db/migrations/*.up.sql; do
+            docker exec -i -e PGPASSWORD=ci_test_password \
+              "${{ job.services.postgres.id }}" \
+              psql -h 127.0.0.1 -U app -d cloudtask_test -v ON_ERROR_STOP=1 \
+              < "$migration" || exit 1
+          done
 
       - name: Run Go integration tests
         env:
