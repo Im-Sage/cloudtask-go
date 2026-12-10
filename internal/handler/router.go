@@ -40,9 +40,6 @@ func NewRouter(taskService *service.TaskService, pool *pgxpool.Pool, loggers ...
 	router.POST("/tasks", taskHandler.CreateTask)
 
 	router.GET("/tasks/:id", taskHandler.GetTaskByID)
-
-	// router.GET("/tasks?limit=3&offset=0",taskHandler.GetAllTasks)
-
 	router.GET("/tasks", taskHandler.GetAllTasks)
 
 	router.DELETE("/tasks/:id", taskHandler.DeleteTask)
@@ -52,8 +49,6 @@ func NewRouter(taskService *service.TaskService, pool *pgxpool.Pool, loggers ...
 	router.PATCH("/tasks/:id", taskHandler.ChangeStatus)
 
 	router.PATCH("/tasks/opm/:id", taskHandler.ChangeStatusOptimistic)
-
-	// router.GET("/tasks?limit=3&offset=0", taskHandler)
 
 	return router
 }

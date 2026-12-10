@@ -28,7 +28,7 @@
 | `type TaskStore interface { ... }` | 方法签名匹配即可满足接口。早期内存练习用 Add、Get、Complete、Delete 表达能力；当前 Service 构造函数实际接收具体的 Repository 和 Cache 指针。 |
 | `chan *Task` | 通道传递的是指针的副本。两个接收地址相同的 goroutine 仍可能修改同一块数据，需要明确谁能写。 |
 
-**处理错误时把决定权留给调用者。** Repository 可用 `fmt.Errorf("读取任务 %d: %w", id, err)` 补充上下文，上层用 `errors.Is` 识别原错误并映射为 HTTP 状态。正常 `return err` 会执行已登记的 `defer`。`log.Fatalf` 会调用 `os.Exit(1)`，进程直接退出。当前入口把需要关闭的池和客户端放在 `run` 中，用 `defer` 清理；错误返回到 `main` 后才记录退出日志。[OneNote 第 1、3 页](../../go_grammer.pdf) · [服务入口](../../cmd/server/main.go)
+**处理错误时把决定权留给调用者。** Repository 可用 `fmt.Errorf("读取任务 %d: %w", id, err)` 补充上下文，上层用 `errors.Is` 识别原错误并映射为 HTTP 状态。正常 `return err` 会执行已登记的 `defer`。`log.Fatalf` 会调用 `os.Exit(1)`，进程直接退出。当前入口把需要关闭的池和客户端放在 `run` 中，用 `defer` 清理；错误返回到 `main` 后才记录退出日志。[OneNote 第 1、3 页](https://github.com/Im-Sage/cloudtask-go/blob/3aa1e4fcfead2eed549072907217072ebf0f0deb/go_grammer.pdf) · [服务入口](../../cmd/server/main.go)
 
 <a id="concurrency"></a>
 
@@ -49,7 +49,7 @@ case <-ctx.Done():
 
 `close(jobs)` 表示发送方已经交付完全部任务，缓冲区的剩余值还能继续读取。读完后 `v, ok := <-jobs` 的 `ok` 为 false，`range jobs` 结束。`cancel()` 通知整个调用链可以放弃尚未完成的工作；接收、处理、发送结果这些可能阻塞的地方都要能观察取消。若在循环的 `select` 加一个无条件打印的 `default`，没有任务时也会持续消耗 CPU。
 
-**第三次：所有 Worker 都有结果，却没有人收。** 历史练习用 3 个 Worker 处理最多 10 个 Job。若 main 先 Wait 再读取无缓冲的 results，Worker 会卡在发结果，无法 Done。正确的关闭次序是：提交者发送完关闭 jobs；Worker 读尽或收到取消后返回；单独的 goroutine 等所有结果发送者结束，再关闭 results。这样 main 从一开始就能 `range results`。演示中普通任务约 500 ms，全局期限为 800 ms，Job 1 还故意报错。测试有自己的期限，不能把演示的一次输出顺序写成断言。[OneNote 第 1–3 页](../../go_grammer.pdf) · [历史练习记录](../../daynoete.md)
+**第三次：所有 Worker 都有结果，却没有人收。** 历史练习用 3 个 Worker 处理最多 10 个 Job。若 main 先 Wait 再读取无缓冲的 results，Worker 会卡在发结果，无法 Done。正确的关闭次序是：提交者发送完关闭 jobs；Worker 读尽或收到取消后返回；单独的 goroutine 等所有结果发送者结束，再关闭 results。这样 main 从一开始就能 `range results`。演示中普通任务约 500 ms，全局期限为 800 ms，Job 1 还故意报错。测试有自己的期限，不能把演示的一次输出顺序写成断言。[OneNote 第 1–3 页](https://github.com/Im-Sage/cloudtask-go/blob/3aa1e4fcfead2eed549072907217072ebf0f0deb/go_grammer.pdf) · [历史练习记录](https://github.com/Im-Sage/cloudtask-go/blob/3aa1e4fcfead2eed549072907217072ebf0f0deb/daynoete.md)
 
 **等待结束与保护数据要各做一次。** 在计数实验中，两个 goroutine 都可能读到 5，再分别写回 6。`counter++` 的读、改、写需要由同一把 Mutex 保护；最后还要等工作结束再读总数。10 个 goroutine 各加 1000 次，此时才应得到 10000。这个办法只保护当前进程内遵守同一把锁的代码。两个 API 实例更新同一行时，协调点必须放在共享的数据库中。[并发与 Mutex 实验](concurrency-connections-index-mutex-notes.md)
 
@@ -64,7 +64,7 @@ case <-ctx.Done():
 | 请求头与 JSON | `Content-Type`、`title`、`expected_version` | `c.GetHeader`、`c.ShouldBindJSON(&req)` |
 | 客户端断开或请求取消 | 用户关闭连接 | `c.Request.Context()` 往下传到 Service、Repository 和外部调用 |
 
-Gin 为当前请求准备 `*gin.Context`，Handler 用 `c.JSON` 写状态码、Content-Type 和序列化的响应体。传给数据库的是标准库的 `context.Context`。启动时用的 Context 有启动期限，把它长期保存在 Service 里，会让后续请求继承一个早已结束的期限。[OneNote 第 6 页](../../go_grammer.pdf) · [Handler](../../internal/handler/task_handler.go)
+Gin 为当前请求准备 `*gin.Context`，Handler 用 `c.JSON` 写状态码、Content-Type 和序列化的响应体。传给数据库的是标准库的 `context.Context`。启动时用的 Context 有启动期限，把它长期保存在 Service 里，会让后续请求继承一个早已结束的期限。[OneNote 第 6 页](https://github.com/Im-Sage/cloudtask-go/blob/3aa1e4fcfead2eed549072907217072ebf0f0deb/go_grammer.pdf) · [Handler](../../internal/handler/task_handler.go)
 
 **收到 100 个请求，需要多少连接？** 同一请求的 JSON 解析、缓存命中及写 HTTP 响应都可能不占用 PostgreSQL 连接。多个请求可以轮流借一条连接。反过来，一笔事务即使在等行锁，也会继续占用连接；扩大池子可能只会增加等同一行的请求数。
 
@@ -120,7 +120,7 @@ ORDER BY created_at DESC LIMIT 20;
 | 带排序和 LIMIT 的查询返回 20 行，Index Scan，`shared hit=4` | 索引直接给出所需顺序，拿够 20 行即可停止。两条 SQL 完成的工作量不同。 |
 | 事件查询出现 4 个索引候选，最终返回 0 行，并有 Sort | 回表还需检查当前事务快照的可见性。位图回表也会丢失索引顺序。仅凭这份计划无法断定具体哪些旧版本尚未清理。 |
 
-阅读顺序：先看预期和实际行数差多少，再看 `loops`、`Index Cond` 和过滤掉的行，最后看排序、回表和缓冲页。索引命中很多行或 OFFSET 很深时，访问代价仍可能很大。加了 ANALYZE 会实际执行语句，以上对照选择只读 SELECT。[OneNote 第 7 页](../../go_grammer.pdf) · [执行计划原始样本](postgresql-explain-index-notes.md)
+阅读顺序：先看预期和实际行数差多少，再看 `loops`、`Index Cond` 和过滤掉的行，最后看排序、回表和缓冲页。索引命中很多行或 OFFSET 很深时，访问代价仍可能很大。加了 ANALYZE 会实际执行语句，以上对照选择只读 SELECT。[OneNote 第 7 页](https://github.com/Im-Sage/cloudtask-go/blob/3aa1e4fcfead2eed549072907217072ebf0f0deb/go_grammer.pdf) · [执行计划原始样本](postgresql-explain-index-notes.md)
 
 <a id="cache"></a>
 
@@ -157,7 +157,7 @@ PostgreSQL 保存任务事实，Redis 保存可丢弃的查询结果。当前详
 
 **从哪里读密码？** Compose 的 `--env-file .env.docker` 提供 YAML 中 `${...}` 的插值，服务上的 `env_file` 把变量传给 API 进程。配置中的 `$$REDIS_PASSWORD` 让变量留到容器内的 shell 展开。首次建库时角色密码要与 API 连接串一致；卷已经初始化后，修改环境文件不会更新库中角色的密码。[Compose 文件](../../docker-compose.yml)
 
-**重建后什么会保留？** 镜像包含程序和运行文件，容器是运行实例，PostgreSQL 把表、索引和行存入挂载的命名卷。OneNote 记录过把宿主机 `db/init` 只读挂到入口初始化目录的实验，这种方式也只在空数据目录首次生效。当前项目用迁移文件提供结构，Compose 没有该挂载。首次部署空库时执行基线；旧库先对照结构和备份。数据库备份记录某个时刻的数据，迁移记录结构如何演进。仅改 SQL 文件、重建 API 镜像或标记迁移版本，都不会自动补上库中缺失的列。[OneNote 第 4–5 页](../../go_grammer.pdf) · [建表与索引](../../db/migrations/000001_init.up.sql)
+**重建后什么会保留？** 镜像包含程序和运行文件，容器是运行实例，PostgreSQL 把表、索引和行存入挂载的命名卷。OneNote 记录过把宿主机 `db/init` 只读挂到入口初始化目录的实验，这种方式也只在空数据目录首次生效。当前项目用迁移文件提供结构，Compose 没有该挂载。首次部署空库时执行基线；旧库先对照结构和备份。数据库备份记录某个时刻的数据，迁移记录结构如何演进。仅改 SQL 文件、重建 API 镜像或标记迁移版本，都不会自动补上库中缺失的列。[OneNote 第 4–5 页](https://github.com/Im-Sage/cloudtask-go/blob/3aa1e4fcfead2eed549072907217072ebf0f0deb/go_grammer.pdf) · [建表与索引](../../db/migrations/000001_init.up.sql)
 
 **一次关闭如何收尾？** 主程序用一个 goroutine 运行 HTTP Server，通过带缓冲的错误 channel 报告监听失败，同时监听系统退出信号。收到信号后，用独立的 10 秒期限执行 `Shutdown`，让在途请求收尾；随后 `run` 返回并释放数据库与 Redis 客户端。HTTP 写超时、启动时 Ping 超时和关停期限分别约束不同阶段。容器的 `stop_grace_period` 是外层等待时间。
 
@@ -212,8 +212,8 @@ Invoke-RestMethod 'http://127.0.0.1:8080/readyz'
 
 | 材料 | 适合回查的内容 |
 | --- | --- |
-| [OneNote 导出](../../go_grammer.pdf) | 第 1–3 页为结构体、接口、goroutine、channel、Worker Pool 和错误处理；第 4–5 页为 Compose 与卷；第 6 页为 Gin；第 7–8 页为执行计划和锁 |
-| [按天学习记录](../../daynoete.md) | 归档分支的练习组织方式、3 个 Worker 与超时实验 |
+| [OneNote 导出](https://github.com/Im-Sage/cloudtask-go/blob/3aa1e4fcfead2eed549072907217072ebf0f0deb/go_grammer.pdf) | 第 1–3 页为结构体、接口、goroutine、channel、Worker Pool 和错误处理；第 4–5 页为 Compose 与卷；第 6 页为 Gin；第 7–8 页为执行计划和锁 |
+| [按天学习记录](https://github.com/Im-Sage/cloudtask-go/blob/3aa1e4fcfead2eed549072907217072ebf0f0deb/daynoete.md) | 归档分支的练习组织方式、3 个 Worker 与超时实验 |
 | [事务](transaction-notes.md) · [乐观锁](optimistic-lock-concurrency-notes.md) | 实验前后如何核对事件、回滚、版本号与 HTTP 响应 |
 | [连接池](pool-bingfa.md) · [并发与锁](concurrency-connections-index-mutex-notes.md) · [执行计划](postgresql-explain-index-notes.md) | 统计快照、跨进程锁的边界和三份实际查询计划 |
 | [Redis](引入redis.md) · [CI/CD](引入CICD.md) | 从第一版缓存到降级、过滤器与回源控制；从配置迁移到镜像、健康检查和 GHCR 发布 |

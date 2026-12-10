@@ -1,5 +1,5 @@
-/db/backups/cloudtask-before-baseline.dump
-
+# 本地数据库备份
+*.dump
 
 # 本地编译产物
 *.exe
@@ -9,7 +9,3 @@
 .env.*
 !.env.example
 !.env.docker.example
-
-# 暂时排除
-.md
-.pdf

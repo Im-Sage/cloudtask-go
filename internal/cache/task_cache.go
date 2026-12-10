@@ -6,14 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"math/rand/v2"
-	"os"
 	"time"
 
 	"github.com/Im-Sage/cloudtask-go/internal/model"
 	"github.com/google/uuid"
-	"github.com/joho/godotenv"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -42,11 +39,7 @@ type TaskCacheResult struct {
 	Task   model.Task
 }
 
-func taskKey(id int) string {
-	return fmt.Sprintf("cloudtask:task:%d:v1", id)
-}
-
-func taskKey2(id int) string {
+func taskKey2(id int64) string {
 	return fmt.Sprintf("cloudtask:task:%d:v2", id)
 }
 
@@ -65,7 +58,7 @@ func (c *TaskCache) BeginFill(ctx context.Context, id int64) (string, error) {
 	defer cancel()
 
 	token := "loading:" + uuid.NewString()
-	key := taskKey2(int(id))
+	key := taskKey2(id)
 	ok, err := c.client.SetNX(redisCtx, key, token, 3*time.Second).Result()
 	if err != nil || !ok {
 		return "", err // 该请求没有回填缓存的资格
@@ -100,7 +93,7 @@ func (c *TaskCache) FinishFill(
 	defer cancel()
 
 	ttl := randomTTL(10*time.Second, 60*time.Second)
-	key := taskKey2(int(id))
+	key := taskKey2(id)
 	n, err := fillIfOwner.Run(
 		redisCtx, c.client, []string{key}, token, data, ttl.Milliseconds(),
 	).Int64()
@@ -109,7 +102,7 @@ func (c *TaskCache) FinishFill(
 
 // 从cache中读取task
 func (c *TaskCache) GetResult(ctx context.Context, id int64) (TaskCacheResult, error) {
-	key := taskKey2(int(id))
+	key := taskKey2(id)
 	data, err := c.client.Get(ctx, key).Bytes()
 	if errors.Is(err, ErrCacheMiss) {
 		// 没有这个key
@@ -168,7 +161,7 @@ func (c *TaskCache) SetEntry(ctx context.Context, id int64, task model.Task) err
 	if err != nil {
 		return err
 	}
-	key := taskKey2(int(id))
+	key := taskKey2(id)
 
 	ttl := randomTTL(10*time.Second, 60*time.Second)
 	err = c.client.Set(writeCtx, key, data, ttl).Err()
@@ -181,7 +174,7 @@ func (c *TaskCache) SetEntry(ctx context.Context, id int64, task model.Task) err
 // 从cache中删除数据
 func (c *TaskCache) DeleteTask(ctx context.Context, id int64) error {
 	// 先判断目标记录是否在cache中
-	key := taskKey2(int(id))
+	key := taskKey2(id)
 	// 删除cache中数据
 	if err := c.client.Del(ctx, key).Err(); err != nil {
 		return err
@@ -201,90 +194,8 @@ func (c *TaskCache) SetNotFound(ctx context.Context, id int64) error {
 		return err
 	}
 	ttl := randomTTL(10*time.Second, 60*time.Second)
-	if err := c.client.Set(writeNotCtx, taskKey2(int(id)), data, ttl).Err(); err != nil {
+	if err := c.client.Set(writeNotCtx, taskKey2(id), data, ttl).Err(); err != nil {
 		return err
 	}
 	return nil
-}
-
-func fun1() {
-	// 当前从 day9/internal/cache 目录运行，向上两级找到 .env
-	if err := godotenv.Load("../../.env"); err != nil {
-		fmt.Println("加载 .env 失败:", err)
-		return
-	}
-
-	// 初始化Redis Client
-	ctx, cancel := context.WithTimeout(
-		context.Background(),
-		5*time.Second,
-	)
-
-	defer cancel()
-
-	client := redis.NewClient(&redis.Options{
-		Addr:     "127.0.0.1:6379",
-		Username: "default",
-		Password: os.Getenv("REDIS_PASSWORD"),
-		DB:       0,
-	})
-	defer client.Close()
-
-	id := 12
-
-	task := model.Task{
-		ID:          int64(id),
-		Title:       "学习 Redis",
-		Description: "学习 Redis 的基本使用",
-		Status:      "pending",
-		Version:     1,
-	}
-
-	key := taskKey2(id)
-	fmt.Print(key)
-
-	data, err := json.Marshal(task)
-	if err != nil {
-		fmt.Println("序列化任务失败:", err)
-		return
-	}
-	fmt.Println("序列化后的任务数据:", string(data))
-
-	start := time.Now()
-
-	// 把JSON存在Redis中
-	err = client.Set(ctx, key, data, 5*time.Minute).Err()
-
-	fmt.Printf(
-		"Set 耗时：%v，操作错误：%v，ctx 状态：%v\n",
-		time.Since(start),
-		err,
-		ctx.Err(),
-	)
-
-	if err != nil {
-		return
-	}
-
-	// 从Redis中读取并反序列化为Task
-	data, err = client.Get(ctx, key).Bytes()
-	if err != nil {
-		log.Printf("失败:%v", err)
-	}
-
-	var task1 model.Task
-
-	if err := json.Unmarshal(data, &task1); err != nil {
-		log.Printf("失败:%v", err)
-	}
-	fmt.Printf("key为：%s,值为：%v", key, task1)
-
-	// var decoded model.Task
-
-	// err = json.Unmarshal(data, &decoded)
-	// if err != nil {
-	// 	fmt.Println("反序列化任务失败:", err)
-	// 	return
-	// }
-	// fmt.Println("反序列化后的任务数据:", decoded)
 }

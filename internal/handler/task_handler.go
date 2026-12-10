@@ -1,7 +1,6 @@
 package handler
 
 import (
-	// "encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -44,7 +43,6 @@ func (h *TaskHandler) GetTaskByID(
 	idInt, err := strconv.ParseInt(idStr, 10, 64)
 	if idInt <= 0 || err != nil {
 		writeError(c, http.StatusBadRequest, "INVALID_ID", "任务 ID 必须是正整数")
-		// c.JSON(http.StatusBadRequest, gin.H{"error":"Invalid ID"})
 		return
 	}
 
@@ -52,7 +50,6 @@ func (h *TaskHandler) GetTaskByID(
 
 	if errors.Is(err, repository.ErrTaskNotFound) {
 		writeError(c, http.StatusNotFound, "TASK_NOT_FOUND", "任务不存在")
-		// c.JSON(http.StatusNotFound, gin.H{"error":"任务不存在"})
 		return
 	}
 
@@ -65,18 +62,10 @@ func (h *TaskHandler) GetTaskByID(
 	if err != nil {
 		h.logInternalError(c, "查询任务失败", err, "task_id", idInt)
 		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "内部错误")
-		// c.JSON(http.StatusInternalServerError, gin.H{"error":"错误"})
 		return
 	}
 
 	c.JSON(http.StatusOK, task)
-
-	// w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	// w.WriteHeader(http.StatusOK)
-
-	// if err := json.NewEncoder(w).Encode(task); err != nil {
-	// 	log.Printf("编码任务响应失败: %v", err)
-	// }
 }
 
 func (h *TaskHandler) GetAllTasks(
@@ -110,17 +99,10 @@ func (h *TaskHandler) GetAllTasks(
 	if err != nil {
 		h.logInternalError(c, "查询任务列表失败", err, "status", status, "limit", limit, "offset", offset)
 		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "内部错误")
-		// http.Error(w, "错误", http.StatusInternalServerError)
 		return
 	}
 
 	c.JSON(http.StatusOK, tasks)
-	// w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	// w.WriteHeader(http.StatusOK)
-
-	// if err := json.NewEncoder(w).Encode(tasks); err != nil {
-	// 	log.Printf("编码任务响应失败: %v", err)
-	// }
 }
 
 func (h *TaskHandler) CreateTask(
@@ -131,11 +113,6 @@ func (h *TaskHandler) CreateTask(
 		writeError(c, http.StatusBadRequest, "INVALID_REQUEST", "创建内容无效")
 		return
 	}
-
-	// if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-	// 	http.Error(w, "请求 JSON 无效", http.StatusBadRequest)
-	// 	return
-	// }
 	task, err := h.taskService.CreateTask(
 		c.Request.Context(),
 		req.Title,
@@ -152,18 +129,10 @@ func (h *TaskHandler) CreateTask(
 	if err != nil {
 		h.logInternalError(c, "创建任务失败", err)
 		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "内部错误")
-		// http.Error(w, "错误", http.StatusInternalServerError)
 		return
 	}
 
 	c.JSON(http.StatusCreated, task)
-
-	// w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	// w.WriteHeader(http.StatusCreated)
-
-	// if err := json.NewEncoder(w).Encode(task); err != nil {
-	// 	log.Printf("编码新任务响应失败: %v", err)
-	// }
 }
 
 func (h *TaskHandler) DeleteTask(
@@ -173,79 +142,58 @@ func (h *TaskHandler) DeleteTask(
 	idInt, err := strconv.ParseInt(idStr, 10, 64)
 	if idInt <= 0 || err != nil {
 		writeError(c, http.StatusBadRequest, "INVALID_ID", "任务 ID 必须是正整数")
-		// http.Error(w, "Invalid ID", http.StatusBadRequest)
 		return
 	}
 	err = h.taskService.DeleteTask(c.Request.Context(), idInt)
 	if errors.Is(err, repository.ErrTaskNotFound) {
 		writeError(c, http.StatusNotFound, "TASK_NOT_FOUND", "任务不存在")
-		// http.Error(w, "任务不存在", http.StatusNotFound)
 		return
 	}
 	if err != nil {
 		h.logInternalError(c, "删除任务失败", err, "task_id", idInt)
 		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "内部错误")
-		// http.Error(w, "服务器内部错误", http.StatusInternalServerError)
 		return
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "删除成功"})
-	// w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *TaskHandler) UpdateTask(
 	c *gin.Context,
 ) {
-	// 要更新的内容在c中，把要更新的内容放在req中
 	var req dto.UpdateTaskRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		writeError(c, http.StatusBadRequest, "INVALID_REQUEST", "更新内容无效")
 		return
 	}
 
-	// if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-	// 	http.Error(w, "请求JSON无效",  http.StatusBadRequest)
-	// 	return
-	// }
-
 	idStr := c.Param("id")
 	idInt, err := strconv.ParseInt(idStr, 10, 64)
 	if idInt <= 0 || err != nil {
 		writeError(c, http.StatusBadRequest, "INVALID_ID", "任务 ID 必须是正整数")
-		// http.Error(w, "Invalid ID", http.StatusBadRequest)
 		return
 	}
 
 	task, err := h.taskService.UpdateTask(c.Request.Context(), idInt, req.Title, req.Status)
 	if errors.Is(err, repository.ErrTaskNotFound) {
 		writeError(c, http.StatusNotFound, "TASK_NOT_FOUND", "任务不存在")
-		// http.Error(w, "任务不存在", http.StatusNotFound)
 		return
 	}
 	if errors.Is(err, service.ErrInvalidStatus) {
 		writeError(c, http.StatusBadRequest, "INVALID_STATUS", "无效的状态值")
-		// http.Error(w, "无效的状态值", http.StatusBadRequest)
 		return
 	}
 	if errors.Is(err, service.ErrInvalidTitle) {
 		writeError(c, http.StatusBadRequest, "INVALID_TITLE", "无效的标题")
-		// http.Error(w, "无效的标题", http.StatusBadRequest)
 		return
 	}
 	if err != nil {
 		h.logInternalError(c, "更新任务失败", err, "task_id", idInt, "status", req.Status)
 		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "内部错误")
-		// http.Error(w, "服务器内部错误", http.StatusInternalServerError)
 		return
 	}
 
 	c.JSON(http.StatusOK, task)
-	// w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	// w.WriteHeader(http.StatusOK)
-
-	// if err := json.NewEncoder(w).Encode(task); err != nil {
-	// 	log.Printf("编码新任务响应失败: %v", err)
-	// }
 }
 
 func (h *TaskHandler) ChangeStatus(c *gin.Context) {
@@ -268,7 +216,6 @@ func (h *TaskHandler) ChangeStatus(c *gin.Context) {
 
 	if errors.Is(err, service.ErrInvalidStatus) {
 		writeError(c, http.StatusBadRequest, "INVALID_STATUS", "无效的状态值")
-		// http.Error(w, "无效的状态值", http.StatusBadRequest)
 		return
 	}
 
@@ -315,7 +262,6 @@ func (h *TaskHandler) ChangeStatusOptimistic(c *gin.Context) {
 
 	if errors.Is(err, service.ErrInvalidStatus) {
 		writeError(c, http.StatusBadRequest, "INVALID_STATUS", "无效的状态值")
-		// http.Error(w, "无效的状态值", http.StatusBadRequest)
 		return
 	}
 

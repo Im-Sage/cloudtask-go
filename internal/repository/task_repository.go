@@ -275,7 +275,6 @@ func (r *TaskRepository) ChangeStatus(
 	if err != nil {
 		return err
 	}
-	// defer tx.Rollback(ctx) // 兜底回滚
 	defer func() {
 		rollbackCtx, cancel := context.WithTimeout(
 			context.Background(),
@@ -316,8 +315,6 @@ func (r *TaskRepository) ChangeStatus(
 		return ErrTaskNotFound
 	}
 	// 使用tx.Exec 插入 task_event;
-	// var task_event model.TaskEvent
-	// task_event.TaskID = id
 	eventType := "status_changed"
 	details, err := json.Marshal(map[string]string{
 		"old_status": oldStatus,
