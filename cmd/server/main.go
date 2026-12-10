@@ -13,6 +13,7 @@ func main() {
 			Level: slog.LevelInfo,
 		},
 	))
+	slog.SetDefault(logger)
 	if err := app.Run(logger); err != nil {
 		logger.Error("服务退出", "error", err)
 		os.Exit(1)

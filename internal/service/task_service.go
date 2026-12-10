@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -31,6 +31,7 @@ type TaskService struct {
 	taskRepository taskStore
 	taskCache      *cache.TaskCache
 	taskBloom      *cache.TaskBloom
+	logger         *slog.Logger
 	loadGroup      singleflight.Group
 	// 这里使用信号量限制同时执行的数量,必须作为共享变量，要不然每个请求都将构建一个管道
 	slots   chan struct{}
@@ -41,11 +42,17 @@ func NewTaskService(
 	taskRepository taskStore,
 	taskCache *cache.TaskCache,
 	taskBloom *cache.TaskBloom,
+	loggers ...*slog.Logger,
 ) *TaskService {
+	logger := slog.Default()
+	if len(loggers) > 0 && loggers[0] != nil {
+		logger = loggers[0]
+	}
 	return &TaskService{
 		taskRepository: taskRepository,
 		taskCache:      taskCache,
 		taskBloom:      taskBloom,
+		logger:         logger.With("component", "service"),
 		slots:          make(chan struct{}, 10),
 		limiter:        rate.NewLimiter(rate.Limit(10), 5),
 	}
@@ -70,8 +77,7 @@ func (s *TaskService) CreateTask(
 	if s.taskBloom != nil {
 		// 插入成功时把新建任务加入过滤器
 		if err := s.taskBloom.Add(ctx, task.ID); err != nil {
-			log.Printf("任务创建成功但加入布隆过滤器失败：id=%d err=%v",
-				task.ID, err)
+			s.logger.WarnContext(ctx, "写入布隆过滤器失败", "task_id", task.ID, "error", err)
 		}
 	}
 	// 创建任务成功之后，如果之前存在旧的空值缓存，删除之前空缓存
@@ -82,7 +88,7 @@ func (s *TaskService) CreateTask(
 		defer cancel()
 
 		if err := s.taskCache.DeleteTask(invaliddateCtx, task.ID); err != nil {
-			log.Printf("任务已创建，删除缓存失败：id=%d err=%v", task.ID, err)
+			s.logger.WarnContext(invaliddateCtx, "删除任务缓存失败", "operation", "create_task", "task_id", task.ID, "error", err)
 		}
 	}
 
@@ -94,29 +100,25 @@ func (s *TaskService) GetTaskByID(
 	id int64,
 ) (model.Task, error) {
 	// 布隆过滤器不一定可用
-	if s.taskBloom == nil {
-		log.Printf("布隆过滤器不可用")
-	} else { // 布隆出错或者id可能存在，要查询缓存或者是数据库
+	if s.taskBloom != nil {
 		// 首先使用布隆过滤器判断id是否一定不存在
 		exists, err := s.taskBloom.MayContain(ctx, id)
 		if exists == false && err == nil && s.taskBloom.Trusted() {
 			// id必不存在，直接返回
-			log.Printf("使用了布隆过滤器")
 			return model.Task{}, repository.ErrTaskNotFound
 		}
 		if err != nil {
-			log.Printf("布隆过滤器查询失败，继续查询缓存：%v", err)
+			s.logger.WarnContext(ctx, "查询布隆过滤器失败", "task_id", id, "error", err)
 		}
 	}
 	// 如果启用了缓存，调用TaskCache.Get(ctx, id)，首先得明白什么叫启用缓存
 	cacheCtx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
 	defer cancel()
 	if s.taskCache != nil {
-		log.Printf("启用了缓存")
 		cacheResult, err := s.taskCache.GetResult(cacheCtx, id)
 		if err != nil {
 			// redis连接对象存在，但本次缓存操作失败
-			log.Printf("连接对象存在，但本次操作失败,原因：%v, 准备回源", err)
+			s.logger.WarnContext(cacheCtx, "读取任务缓存失败", "task_id", id, "error", err)
 		} else if cacheResult.Hit {
 			// 空值缓存时，exits为false，若不对exits作判断，则当成查询成功，会返回200和空任务
 			if !cacheResult.Exists {
@@ -152,7 +154,7 @@ func (s *TaskService) GetTaskByID(
 				cacheResult, err := s.taskCache.GetResult(checkCtx, id)
 				if err != nil {
 					// redis连接对象存在，但本次缓存操作失败
-					log.Printf("连接对象存在，但本次操作失败,原因：%v, 准备回源", err)
+					s.logger.WarnContext(checkCtx, "二次读取任务缓存失败", "task_id", id, "error", err)
 				} else if cacheResult.Hit {
 					// 空值缓存时，exits为false，若不对exits作判断，则当成查询成功，会返回200和空任务
 					if !cacheResult.Exists {
@@ -190,7 +192,7 @@ func (s *TaskService) GetTaskByID(
 				// 先登记本次查询的令牌，如果此时有该任务的keytoken则为""
 				token, cacheErr = s.taskCache.BeginFill(loadCtx, id)
 				if cacheErr != nil {
-					log.Printf("领取缓存回填令牌失败：id=%d err=%v", id, cacheErr)
+					s.logger.WarnContext(loadCtx, "领取缓存回填令牌失败", "task_id", id, "error", cacheErr)
 				}
 			}
 			// 这里的ctx有说法，是一个组内进行回源的那一个请求的ctx
@@ -208,7 +210,7 @@ func (s *TaskService) GetTaskByID(
 					cachedTask = &task
 				}
 				if _, cacheErr := s.taskCache.FinishFill(loadCtx, id, token, cachedTask); cacheErr != nil {
-					log.Printf("任务缓存回填失败：id=%d err=%v", id, cacheErr)
+					s.logger.WarnContext(loadCtx, "回填任务缓存失败", "task_id", id, "error", cacheErr)
 				}
 			}
 			return task, dbErr
@@ -262,7 +264,7 @@ func (s *TaskService) DeleteTask(ctx context.Context, id int64) error {
 	if s.taskCache != nil {
 		if err := s.taskCache.DeleteTask(invalidateCtx, id); err != nil {
 			// 若数据库删除失败不影响数据库更新操作
-			log.Printf("删除缓存失败：%v", err)
+			s.logger.WarnContext(invalidateCtx, "删除任务缓存失败", "operation", "delete_task", "task_id", id, "error", err)
 		}
 	}
 	return nil
@@ -296,7 +298,7 @@ func (s *TaskService) UpdateTask(
 	if s.taskCache != nil {
 		if err := s.taskCache.DeleteTask(invalidateCtx, id); err != nil {
 			// 若数据库删除失败不影响数据库更新操作
-			log.Printf("删除缓存失败：%v", err)
+			s.logger.WarnContext(invalidateCtx, "删除任务缓存失败", "operation", "update_task", "task_id", id, "error", err)
 		}
 	}
 	return task, nil
@@ -320,7 +322,7 @@ func (s *TaskService) ChangeStatus(ctx context.Context, id int64, newStatus stri
 	if s.taskCache != nil {
 		if err := s.taskCache.DeleteTask(invalidateCtx, id); err != nil {
 			// 若数据库删除失败不影响数据库更新操作
-			log.Printf("删除缓存失败：%v", err)
+			s.logger.WarnContext(invalidateCtx, "删除任务缓存失败", "operation", "change_status", "task_id", id, "error", err)
 		}
 	}
 	return nil
@@ -346,7 +348,7 @@ func (s *TaskService) ChangeStatusOptimistic(ctx context.Context, id int64, newS
 	if s.taskCache != nil {
 		if err := s.taskCache.DeleteTask(invalidateCtx, id); err != nil {
 			// 若数据库删除失败不影响数据库更新操作
-			log.Printf("删除缓存失败：%v", err)
+			s.logger.WarnContext(invalidateCtx, "删除任务缓存失败", "operation", "change_status_optimistic", "task_id", id, "error", err)
 		}
 	}
 	return task, nil

@@ -3,7 +3,7 @@ package handler
 import (
 	// "encoding/json"
 	"errors"
-	"log"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -18,10 +18,23 @@ import (
 
 type TaskHandler struct {
 	taskService *service.TaskService
+	logger      *slog.Logger
 }
 
-func NewTaskHandler(taskService *service.TaskService) *TaskHandler {
-	return &TaskHandler{taskService: taskService}
+func NewTaskHandler(taskService *service.TaskService, loggers ...*slog.Logger) *TaskHandler {
+	logger := slog.Default()
+	if len(loggers) > 0 && loggers[0] != nil {
+		logger = loggers[0]
+	}
+	return &TaskHandler{taskService: taskService, logger: logger.With("component", "handler")}
+}
+
+func (h *TaskHandler) logInternalError(c *gin.Context, message string, err error, attrs ...any) {
+	ctx := c.Request.Context()
+	if requestErr := ctx.Err(); requestErr != nil && errors.Is(err, requestErr) {
+		return
+	}
+	h.logger.ErrorContext(ctx, message, append(attrs, "error", err)...)
 }
 
 func (h *TaskHandler) GetTaskByID(
@@ -50,7 +63,7 @@ func (h *TaskHandler) GetTaskByID(
 	}
 
 	if err != nil {
-		log.Printf("查询任务失败：id=%d，错误=%v", idInt, err)
+		h.logInternalError(c, "查询任务失败", err, "task_id", idInt)
 		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "内部错误")
 		// c.JSON(http.StatusInternalServerError, gin.H{"error":"错误"})
 		return
@@ -78,14 +91,12 @@ func (h *TaskHandler) GetAllTasks(
 
 	limit, err := strconv.Atoi(limitStr)
 	if limit <= 0 || limit > 100 || err != nil {
-		log.Printf("limit 不符合规定：%v", err)
 		writeError(c, http.StatusBadRequest, "INVALID_LIMIT", "limit必须是1-100的整数")
 		return
 	}
 
 	offset, err := strconv.Atoi(offsetStr)
 	if offset < 0 || err != nil {
-		log.Printf("offset 不符合规定：%v", err)
 		writeError(c, http.StatusBadRequest, "INVALID_OFFSET", "offset必须是非负整数")
 		return
 	}
@@ -97,7 +108,7 @@ func (h *TaskHandler) GetAllTasks(
 
 	tasks, err := h.taskService.GetAllTasks(c.Request.Context(), limit, offset, status)
 	if err != nil {
-		log.Printf("查询任务列表失败：%v", err)
+		h.logInternalError(c, "查询任务列表失败", err, "status", status, "limit", limit, "offset", offset)
 		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "内部错误")
 		// http.Error(w, "错误", http.StatusInternalServerError)
 		return
@@ -139,7 +150,7 @@ func (h *TaskHandler) CreateTask(
 		return
 	}
 	if err != nil {
-		log.Printf("添加任务失败：%v", err)
+		h.logInternalError(c, "创建任务失败", err)
 		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "内部错误")
 		// http.Error(w, "错误", http.StatusInternalServerError)
 		return
@@ -172,7 +183,7 @@ func (h *TaskHandler) DeleteTask(
 		return
 	}
 	if err != nil {
-		log.Printf("删除任务失败：id=%d，错误=%v", idInt, err)
+		h.logInternalError(c, "删除任务失败", err, "task_id", idInt)
 		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "内部错误")
 		// http.Error(w, "服务器内部错误", http.StatusInternalServerError)
 		return
@@ -222,7 +233,7 @@ func (h *TaskHandler) UpdateTask(
 		return
 	}
 	if err != nil {
-		log.Printf("更新任务失败：id=%d，错误=%v", idInt, err)
+		h.logInternalError(c, "更新任务失败", err, "task_id", idInt, "status", req.Status)
 		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "内部错误")
 		// http.Error(w, "服务器内部错误", http.StatusInternalServerError)
 		return
@@ -267,7 +278,7 @@ func (h *TaskHandler) ChangeStatus(c *gin.Context) {
 	}
 
 	if err != nil {
-		log.Printf("更新任务失败：id=%d，错误=%v", id, err)
+		h.logInternalError(c, "修改任务状态失败", err, "task_id", id, "status", newStatus)
 		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "内部错误")
 		return
 	}
@@ -314,7 +325,7 @@ func (h *TaskHandler) ChangeStatusOptimistic(c *gin.Context) {
 	}
 
 	if err != nil {
-		log.Printf("更新任务失败：id=%d，错误=%v", id, err)
+		h.logInternalError(c, "按版本修改任务状态失败", err, "task_id", id, "status", newStatus)
 		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "内部错误")
 		return
 	}

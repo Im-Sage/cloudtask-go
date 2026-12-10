@@ -16,6 +16,11 @@ import (
 
 // 初始化连接池、配置路由、启动HTTP服务
 func Run(logger *slog.Logger) error {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	appLogger := logger.With("component", "app")
+
 	cfg, err := config.Load()
 	if err != nil {
 		// log.Printf("配置文件加载失败：%v", err)
@@ -32,6 +37,7 @@ func Run(logger *slog.Logger) error {
 	}
 
 	defer pool.Close() // 连接池成功创建，关闭应该由调用方负责
+	appLogger.InfoContext(ctx, "数据库连接池初始化成功")
 
 	// 初始化redis连接
 	rdb := redis.NewClient(&redis.Options{
@@ -50,7 +56,7 @@ func Run(logger *slog.Logger) error {
 	err = rdb.Ping(redisCtx).Err()
 	if err != nil {
 		// log.Printf("Redis 暂不可用，继续启动服务：%v", err)
-		logger.Warn("Redis 服务不可用，继续使用数据库",
+		appLogger.WarnContext(redisCtx, "Redis 服务不可用，继续使用数据库",
 			"error", err)
 	}
 
@@ -74,14 +80,14 @@ func Run(logger *slog.Logger) error {
 
 	taskRepository := repository.NewTaskRepository(pool)
 	taskCache := cache.NewTaskCache(rdb)
-	taskService := service.NewTaskService(taskRepository, taskCache, nil)
+	taskService := service.NewTaskService(taskRepository, taskCache, nil, logger)
 
-	router := handler.NewRouter(taskService, pool)
+	router := handler.NewRouter(taskService, pool, logger)
 
-	logger.Info("准备启动 HTTP 服务", "addr", cfg.HTTP.Addr)
+	appLogger.Info("准备启动 HTTP 服务", "addr", cfg.HTTP.Addr)
 	// if err := runServer(logger, cfg, router); err != nil{
 	// 	return fmt.Errorf("http关闭失败：%w", err)
 	// }
 	//return nil
-	return runServer(logger, cfg, router)
+	return runServer(appLogger, cfg, router)
 }

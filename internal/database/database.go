@@ -35,6 +35,5 @@ func NewDBPool(ctx context.Context, cfg config.PostgresConfig) (*pgxpool.Pool, e
 		return nil, fmt.Errorf("Unable to ping database: %v", err) // 错误返回给调用方处理
 	}
 
-	fmt.Println("Connection pool created successfully")
 	return pool, nil // 成功创建连接池之后，关闭应该由调用方负责
 }
