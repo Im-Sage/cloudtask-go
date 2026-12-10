@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"time"
 
 	"github.com/Im-Sage/cloudtask-go/internal/model"
@@ -68,8 +67,6 @@ func (r *TaskRepository) GetTaskByID(
 ) (model.Task, error) {
 	// 执行SQL语句
 	var task model.Task // 定义一个task变量来存储查询结果
-
-	log.Printf("[DB回源] GetTaskByID id=%d", id)
 
 	err := r.pool.QueryRow(
 		ctx,
@@ -301,7 +298,6 @@ func (r *TaskRepository) ChangeStatus(
 		return fmt.Errorf("读取任务旧状态失败: %w", err)
 	}
 	if oldStatus == newStatus {
-		log.Printf("任务状态未变化：id=%d,status=%s", id, oldStatus)
 		return tx.Commit(ctx)
 	}
 	// 使用tx.Exec

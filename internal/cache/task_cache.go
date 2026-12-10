@@ -120,7 +120,6 @@ func (c *TaskCache) GetResult(ctx context.Context, id int64) (TaskCacheResult, e
 		}, nil
 	}
 	if err != nil {
-		log.Printf("发生错误：%v", err)
 		return TaskCacheResult{
 			Hit:    false,
 			Exists: false,
@@ -133,7 +132,6 @@ func (c *TaskCache) GetResult(ctx context.Context, id int64) (TaskCacheResult, e
 	}
 	var entry taskCacheEntry
 	if err := json.Unmarshal(data, &entry); err != nil {
-		log.Printf("反序列化失败：%v", err)
 		return TaskCacheResult{
 			Hit:    false,
 			Exists: false,
@@ -168,7 +166,6 @@ func (c *TaskCache) SetEntry(ctx context.Context, id int64, task model.Task) err
 	// 序列化为json
 	data, err := json.Marshal(taskEntry)
 	if err != nil {
-		log.Printf("序列化json失败：%v", err)
 		return err
 	}
 	key := taskKey2(int(id))
@@ -187,7 +184,6 @@ func (c *TaskCache) DeleteTask(ctx context.Context, id int64) error {
 	key := taskKey2(int(id))
 	// 删除cache中数据
 	if err := c.client.Del(ctx, key).Err(); err != nil {
-		log.Printf("删除缓存失败：%v", err)
 		return err
 	}
 	return nil
@@ -202,7 +198,6 @@ func (c *TaskCache) SetNotFound(ctx context.Context, id int64) error {
 	// 将entry转化为json
 	data, err := json.Marshal(entry)
 	if err != nil {
-		log.Printf("序列化json失败：%v", err)
 		return err
 	}
 	ttl := randomTTL(10*time.Second, 60*time.Second)

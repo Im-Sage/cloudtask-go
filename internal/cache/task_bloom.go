@@ -3,7 +3,6 @@ package cache
 import (
 	"context"
 	"fmt"
-	"log"
 	"log/slog"
 	"sync/atomic"
 	"time"
@@ -125,12 +124,15 @@ func BuildTaskBloom(
 	ids []int64,
 	logger *slog.Logger,
 ) (*TaskBloom, error) {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	logger = logger.With("component", "bloom")
+
 	// 布隆过滤器的名字
 	bloomKey := "cloudtask:task:bloom:build:" + uuid.NewString()
 	taskBloom := NewTaskBloom(rdb, bloomKey)
 	if err := taskBloom.Build(ctx, ids); err != nil {
-		logger.Warn("构建过滤器失败：禁用否定拦截",
-			"error", err)
 		taskBloom = nil
 
 		cleanupCtx, cancel := context.WithTimeout(
@@ -142,13 +144,13 @@ func BuildTaskBloom(
 		cancel()
 
 		if cleanupErr != nil {
-			logger.Warn("清理构建失败的过滤器失败：",
+			logger.WarnContext(cleanupCtx, "清理未完成的布隆过滤器失败",
 				"key", bloomKey,
 				"error", cleanupErr)
 		}
 		return taskBloom, err
 	}
-	log.Printf("布隆过滤器构建成功：key=%s", bloomKey)
+	logger.InfoContext(ctx, "布隆过滤器构建成功", "key", bloomKey)
 	cleanupCtx, cleanupCancel := context.WithTimeout(
 		context.WithoutCancel(ctx),
 		3*time.Second,
@@ -157,7 +159,7 @@ func BuildTaskBloom(
 	cleanupCancel()
 
 	if cleanupErr != nil {
-		logger.Warn("清理旧过滤器失败",
+		logger.WarnContext(cleanupCtx, "清理旧过滤器失败",
 			"error", cleanupErr)
 	}
 
