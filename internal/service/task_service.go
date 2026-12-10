@@ -111,7 +111,6 @@ func (s *TaskService) GetTaskByID(
 			s.logger.WarnContext(ctx, "查询布隆过滤器失败", "task_id", id, "error", err)
 		}
 	}
-	// 如果启用了缓存，调用TaskCache.Get(ctx, id)，首先得明白什么叫启用缓存
 	cacheCtx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
 	defer cancel()
 	if s.taskCache != nil {
@@ -124,7 +123,6 @@ func (s *TaskService) GetTaskByID(
 			if !cacheResult.Exists {
 				return model.Task{}, repository.ErrTaskNotFound
 			}
-			// exits为true则说明数据库中本身就有该task
 			return cacheResult.Task, nil
 		}
 	}
@@ -136,7 +134,6 @@ func (s *TaskService) GetTaskByID(
 	// 未命中则准备开始回源
 	// 使用singleflight解决缓存击穿问题，singleflight的顺序是先检查缓存再查数据库
 	key := fmt.Sprintf("task:%d", id)
-	// value, err, _ := s.loadGroup.Do(key,
 	resultCh := s.loadGroup.DoChan(key,
 		// goroutine 执行匿名函数，直接返回resultCh
 		func() (interface{}, error) {
@@ -160,7 +157,6 @@ func (s *TaskService) GetTaskByID(
 					if !cacheResult.Exists {
 						return model.Task{}, repository.ErrTaskNotFound
 					}
-					// exits为true则说明数据库中本身就有该task
 					return cacheResult.Task, nil
 				}
 			}
@@ -195,9 +191,6 @@ func (s *TaskService) GetTaskByID(
 					s.logger.WarnContext(loadCtx, "领取缓存回填令牌失败", "task_id", id, "error", cacheErr)
 				}
 			}
-			// 这里的ctx有说法，是一个组内进行回源的那一个请求的ctx
-			// task, dbErr := s.taskRepository.GetTaskByID(ctx, id)
-			// 改为独立的ctx
 			task, dbErr := s.taskRepository.GetTaskByID(loadCtx, id)
 			if dbErr != nil && !errors.Is(dbErr, repository.ErrTaskNotFound) {
 				return model.Task{}, dbErr
@@ -263,7 +256,6 @@ func (s *TaskService) DeleteTask(ctx context.Context, id int64) error {
 	// 删除缓存
 	if s.taskCache != nil {
 		if err := s.taskCache.DeleteTask(invalidateCtx, id); err != nil {
-			// 若数据库删除失败不影响数据库更新操作
 			s.logger.WarnContext(invalidateCtx, "删除任务缓存失败", "operation", "delete_task", "task_id", id, "error", err)
 		}
 	}
@@ -297,7 +289,6 @@ func (s *TaskService) UpdateTask(
 	// 数据库更新成功则删除当前缓存，首先要判断是否开启了缓存
 	if s.taskCache != nil {
 		if err := s.taskCache.DeleteTask(invalidateCtx, id); err != nil {
-			// 若数据库删除失败不影响数据库更新操作
 			s.logger.WarnContext(invalidateCtx, "删除任务缓存失败", "operation", "update_task", "task_id", id, "error", err)
 		}
 	}
@@ -321,7 +312,6 @@ func (s *TaskService) ChangeStatus(ctx context.Context, id int64, newStatus stri
 	// 数据库更新成功则删除当前缓存，首先要判断是否开启了缓存
 	if s.taskCache != nil {
 		if err := s.taskCache.DeleteTask(invalidateCtx, id); err != nil {
-			// 若数据库删除失败不影响数据库更新操作
 			s.logger.WarnContext(invalidateCtx, "删除任务缓存失败", "operation", "change_status", "task_id", id, "error", err)
 		}
 	}
@@ -347,7 +337,6 @@ func (s *TaskService) ChangeStatusOptimistic(ctx context.Context, id int64, newS
 	// 数据库更新成功则删除当前缓存，首先要判断是否开启了缓存
 	if s.taskCache != nil {
 		if err := s.taskCache.DeleteTask(invalidateCtx, id); err != nil {
-			// 若数据库删除失败不影响数据库更新操作
 			s.logger.WarnContext(invalidateCtx, "删除任务缓存失败", "operation", "change_status_optimistic", "task_id", id, "error", err)
 		}
 	}

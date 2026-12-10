@@ -23,7 +23,6 @@ func Run(logger *slog.Logger) error {
 
 	cfg, err := config.Load()
 	if err != nil {
-		// log.Printf("配置文件加载失败：%v", err)
 		return fmt.Errorf("加载配置失败：%w", err)
 	}
 	ctx, cancel := context.WithTimeout(
@@ -32,7 +31,6 @@ func Run(logger *slog.Logger) error {
 	defer cancel()
 	pool, err := database.NewDBPool(ctx, cfg.Postgres) // 先把连接池初始化好
 	if err != nil {
-		// log.Fatalf("Failed to create connection pool: %v", err)
 		return fmt.Errorf("数据库加载或连接失败：%w", err)
 	}
 
@@ -55,39 +53,17 @@ func Run(logger *slog.Logger) error {
 
 	err = rdb.Ping(redisCtx).Err()
 	if err != nil {
-		// log.Printf("Redis 暂不可用，继续启动服务：%v", err)
 		appLogger.WarnContext(redisCtx, "Redis 服务不可用，继续使用数据库",
 			"error", err)
 	}
 
-	// =======k8s部署时先暂停跳过布隆过滤器
-	// taskRepository := repository.NewTaskRepository(pool)
-	// var taskBloom *cache.TaskBloom
-	// ids, err := taskRepository.GetIDs(ctx)
-	// if err != nil {
-	// 	// 任务读取失败，跳过布隆过滤器降级执行
-	// 	logger.Warn("读取任务id失败", "error", err)
-	// } else {
-	// 	taskBloom, err = cache.BuildTaskBloom(ctx, rdb, ids, logger)
-	// 	if err != nil {
-	// 		logger.Warn("构建 Bloom 过滤器失败，继续启动服务", "error", err)
-	// 	}
-	// }
-
-	// taskCache := cache.NewTaskCache(rdb)
-
-	// taskService := service.NewTaskService(taskRepository, taskCache, taskBloom)
-
 	taskRepository := repository.NewTaskRepository(pool)
 	taskCache := cache.NewTaskCache(rdb)
+	// 多副本环境暂时禁用 Bloom，避免过滤器同步和跨存储一致性问题导致误拦截。
 	taskService := service.NewTaskService(taskRepository, taskCache, nil, logger)
 
 	router := handler.NewRouter(taskService, pool, logger)
 
 	appLogger.Info("准备启动 HTTP 服务", "addr", cfg.HTTP.Addr)
-	// if err := runServer(logger, cfg, router); err != nil{
-	// 	return fmt.Errorf("http关闭失败：%w", err)
-	// }
-	//return nil
 	return runServer(appLogger, cfg, router)
 }

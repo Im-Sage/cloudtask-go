@@ -19,11 +19,6 @@ type TaskBloom struct {
 	trusted atomic.Bool // 初始值是false，默认不可信
 }
 
-// type BloomResult struct {
-// 	Usable bool	// 本次结果是否可以用于拦截
-// 	MayExist bool	// Usable=true shi
-// }
-
 func NewTaskBloom(client *redis.Client, key string) *TaskBloom {
 	return &TaskBloom{
 		client: client,

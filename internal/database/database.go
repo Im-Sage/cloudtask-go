@@ -9,9 +9,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// NewDBPool 创建一个新的数据库连接池,dsn是数据库连接字符串，格式为""postgres://app:dev_password_only_local@localhost:5432/cloudtask?sslmode=disable"
+// NewDBPool 按配置创建 PostgreSQL 连接池并验证连接。
 func NewDBPool(ctx context.Context, cfg config.PostgresConfig) (*pgxpool.Pool, error) {
-	// pool, err := pgxpool.New(ctx, cfg.DSN)
 	poolConfig, err := pgxpool.ParseConfig(cfg.DSN)
 	if err != nil {
 		return nil, fmt.Errorf("解析数据库配置失败: %w", err)

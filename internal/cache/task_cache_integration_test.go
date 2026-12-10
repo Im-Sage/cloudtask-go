@@ -290,7 +290,7 @@ func TestTaskCache_SetEntry_TTLWithinRange(t *testing.T) {
 	if err := taskCache.SetEntry(ctx, taskID, task); err != nil {
 		t.Fatalf("写入缓存失败：%v", err)
 	}
-	ttl, err := rdb.PTTL(ctx, taskKey2(int(taskID))).Result()
+	ttl, err := rdb.PTTL(ctx, taskKey2(taskID)).Result()
 	if err != nil {
 		t.Fatalf("读取缓存 TTL 失败：%v", err)
 	}
