@@ -6,6 +6,10 @@ type CreateTaskRequest struct {
 }
 
 type ChangeStatusRequest struct {
+	Status string `json:"status"`
+}
+
+type ChangeStatusOptimisticRequest struct {
 	Status          string `json:"status"`
 	ExpectedVersion int64  `json:"expected_version" binding:"required,gt=0"`
 }
