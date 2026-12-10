@@ -43,6 +43,12 @@ func (h *TaskHandler) GetTaskByID(
 		return
 	}
 
+	if errors.Is(err, repository.ErrRateLimited) {
+		writeError(c, http.StatusTooManyRequests,
+			"RATE_LIMITED", "请求过于频繁，请稍后重试")
+		return
+	}
+
 	if err != nil {
 		log.Printf("查询任务失败：id=%d，错误=%v", idInt, err)
 		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "内部错误")
@@ -73,19 +79,19 @@ func (h *TaskHandler) GetAllTasks(
 	limit, err := strconv.Atoi(limitStr)
 	if limit <= 0 || limit > 100 || err != nil {
 		log.Printf("limit 不符合规定：%v", err)
-		writeError(c, http.StatusBadRequest, "INVALID_LIMIT", "limit必须是正整数")
+		writeError(c, http.StatusBadRequest, "INVALID_LIMIT", "limit必须是1-100的整数")
 		return
 	}
 
 	offset, err := strconv.Atoi(offsetStr)
 	if offset < 0 || err != nil {
 		log.Printf("offset 不符合规定：%v", err)
-		writeError(c, http.StatusBadRequest, "INVALID_OFFSET", "offset必须是正整数")
+		writeError(c, http.StatusBadRequest, "INVALID_OFFSET", "offset必须是非负整数")
 		return
 	}
 
 	if !slices.Contains(statuses, status) {
-		writeError(c, http.StatusBadRequest, "INVALID_STATUS", "status必须为('pending','in_progress','comleted')")
+		writeError(c, http.StatusBadRequest, "INVALID_STATUS", "status必须为('pending','in_progress','completed')")
 		return
 	}
 
@@ -277,7 +283,7 @@ func (h *TaskHandler) ChangeStatusOptimistic(c *gin.Context) {
 		return
 	}
 	// 获取status
-	var req dto.ChangeStatusRequest
+	var req dto.ChangeStatusOptimisticRequest
 
 	if err := c.ShouldBindJSON(&req); err != nil {
 		writeError(c, http.StatusBadRequest, "INVALID_REQUEST", "请求参数有问题")
