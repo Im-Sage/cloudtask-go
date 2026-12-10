@@ -297,12 +297,12 @@ func (r *TaskRepository) ChangeStatus(
 	if errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("任务 %d: %w", id, ErrTaskNotFound)
 	}
+	if err != nil {
+		return fmt.Errorf("读取任务旧状态失败: %w", err)
+	}
 	if oldStatus == newStatus {
 		log.Printf("任务状态未变化：id=%d,status=%s", id, oldStatus)
 		return tx.Commit(ctx)
-	}
-	if err != nil {
-		return fmt.Errorf("读取任务旧状态失败: %w", err)
 	}
 	// 使用tx.Exec
 	tag, err := tx.Exec(
