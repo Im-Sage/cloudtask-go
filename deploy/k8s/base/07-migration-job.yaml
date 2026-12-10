@@ -51,7 +51,7 @@ spec:
             - name: migrations
               mountPath: /migrations  # 将pod中migration的卷挂载到这个目录
               readOnly: true
-      # Pod 层：声明 migrations 这个卷来自哪个 ConfigMap
+      # 为Pod准备一个卷，内容取自这个ConfigMap
       volumes:
         # 给这个卷起一个Pod内使用的名字
         - name: migrations

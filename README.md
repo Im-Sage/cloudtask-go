@@ -34,6 +34,12 @@ Get-Content -Raw -Encoding UTF8 .\db\migrations\000001_init.up.sql | docker comp
 
 ### 3. 启动 API 并验证
 
+启动 API 前，在已完成基线迁移的库中执行 [000002 任务列表索引迁移](db/migrations/000002_tasks_status_id.up.sql)。它为按状态筛选、按 ID 倒序分页的查询创建索引。
+
+```powershell
+Get-Content -Raw -Encoding UTF8 .\db\migrations\000002_tasks_status_id.up.sql | docker compose --env-file .env.docker exec -T db psql -v ON_ERROR_STOP=1 -U app -d cloudtask
+```
+
 ```powershell
 docker compose --env-file .env.docker up -d --build api
 docker compose --env-file .env.docker ps
@@ -110,7 +116,7 @@ go test -v -count=1 -tags=integration ./internal/repository ./internal/cache ./i
 | [cmd/server](cmd/server/main.go) | 加载配置、组装依赖、构建过滤器、监听 HTTP 与优雅退出 |
 | [internal/handler](internal/handler/router.go) → [service](internal/service/task_service.go) → [repository](internal/repository/task_repository.go) | 从路由跟到参数校验、缓存编排、SQL 和事务 |
 | [internal/cache](internal/cache)、[internal/database](internal/database)、[internal/config](internal/config) | Redis 读写与布隆过滤器、pgx 连接池、配置加载及校验 |
-| [db/migrations](db/migrations) | 数据库基线及对应的回退 SQL |
+| [db/migrations](db/migrations) | 按版本排列的数据库升级与回退 SQL |
 | [examples](examples) | 缓存和并发客户端的学习示例。乐观锁样例有固定 ID 和旧 JSON 字段，复现实验可直接使用上面的 PowerShell 请求 |
 | [docs/notes](docs/notes) | 综合笔记和各阶段的实验记录。早期按天组织的练习代码可在 `archive/learning-history` 分支查看 |
 
