@@ -54,22 +54,27 @@ func Run(logger *slog.Logger) error {
 			"error", err)
 	}
 
+	// =======k8s部署时先暂停跳过布隆过滤器
+	// taskRepository := repository.NewTaskRepository(pool)
+	// var taskBloom *cache.TaskBloom
+	// ids, err := taskRepository.GetIDs(ctx)
+	// if err != nil {
+	// 	// 任务读取失败，跳过布隆过滤器降级执行
+	// 	logger.Warn("读取任务id失败", "error", err)
+	// } else {
+	// 	taskBloom, err = cache.BuildTaskBloom(ctx, rdb, ids, logger)
+	// 	if err != nil {
+	// 		logger.Warn("构建 Bloom 过滤器失败，继续启动服务", "error", err)
+	// 	}
+	// }
+
+	// taskCache := cache.NewTaskCache(rdb)
+
+	// taskService := service.NewTaskService(taskRepository, taskCache, taskBloom)
+
 	taskRepository := repository.NewTaskRepository(pool)
-	var taskBloom *cache.TaskBloom
-	ids, err := taskRepository.GetIDs(ctx)
-	if err != nil {
-		// 任务读取失败，跳过布隆过滤器降级执行
-		logger.Warn("读取任务id失败", "error", err)
-	} else {
-		taskBloom, err = cache.BuildTaskBloom(ctx, rdb, ids, logger)
-		if err != nil {
-			logger.Warn("构建 Bloom 过滤器失败，继续启动服务", "error", err)
-		}
-	}
-
 	taskCache := cache.NewTaskCache(rdb)
-
-	taskService := service.NewTaskService(taskRepository, taskCache, taskBloom)
+	taskService := service.NewTaskService(taskRepository, taskCache, nil)
 
 	router := handler.NewRouter(taskService, pool)
 
