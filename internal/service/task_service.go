@@ -17,8 +17,18 @@ import (
 
 // 业务规则、事务用例
 
+type taskStore interface {
+	CreateTask(ctx context.Context, title, description string) (model.Task, error)
+	GetTaskByID(ctx context.Context, id int64) (model.Task, error)
+	GetAllTasks(ctx context.Context, limit, offset int, status string) ([]model.Task, error)
+	UpdateTask(ctx context.Context, id int64, title, status string) (model.Task, error)
+	DeleteTask(ctx context.Context, id int64) error
+	ChangeStatus(ctx context.Context, id int64, newStatus string) error
+	ChangeStatusOptimistic(ctx context.Context, id int64, newStatus string, expectedVersion int64) (model.Task, error)
+}
+
 type TaskService struct {
-	taskRepository *repository.TaskRepository
+	taskRepository taskStore
 	taskCache      *cache.TaskCache
 	taskBloom      *cache.TaskBloom
 	loadGroup      singleflight.Group
@@ -28,7 +38,7 @@ type TaskService struct {
 }
 
 func NewTaskService(
-	taskRepository *repository.TaskRepository,
+	taskRepository taskStore,
 	taskCache *cache.TaskCache,
 	taskBloom *cache.TaskBloom,
 ) *TaskService {
@@ -116,14 +126,28 @@ func (s *TaskService) GetTaskByID(
 			return cacheResult.Task, nil
 		}
 	}
+
+	if err := ctx.Err(); err != nil {
+		return model.Task{}, err
+	}
+
 	// 未命中则准备开始回源
 	// 使用singleflight解决缓存击穿问题，singleflight的顺序是先检查缓存再查数据库
 	key := fmt.Sprintf("task:%d", id)
-	value, err, _ := s.loadGroup.Do(key,
+	// value, err, _ := s.loadGroup.Do(key,
+	resultCh := s.loadGroup.DoChan(key,
+		// goroutine 执行匿名函数，直接返回resultCh
 		func() (interface{}, error) {
+			// 共享回源使用独立的生命周期
+			loadCtx, cancel := context.WithTimeout(
+				context.WithoutCancel(ctx),
+				3*time.Second,
+			)
+			defer cancel()
+
 			// 再次查询缓存
 			if s.taskCache != nil {
-				checkCtx, checkCancel := context.WithTimeout(ctx, 100*time.Millisecond)
+				checkCtx, checkCancel := context.WithTimeout(loadCtx, 100*time.Millisecond)
 				defer checkCancel()
 				cacheResult, err := s.taskCache.GetResult(checkCtx, id)
 				if err != nil {
@@ -146,28 +170,33 @@ func (s *TaskService) GetTaskByID(
 			}
 
 			// 使用信号量控制同时执行的请求数量
+			// 往 slots 放一个空结构体，就是占一个回源名额；从 slots 取走一个，就是还一个名额。
 			select {
 			case s.slots <- struct{}{}: // 获取名额
+				// 等singleflight的回调退出时执行
 				defer func() {
 					<-s.slots
 				}()
-				if err := ctx.Err(); err != nil { // 防止有空位和context超时 同时就绪的情况
+				if err := loadCtx.Err(); err != nil { // 防止有空位和context超时 同时就绪的情况
 					return nil, err
 				}
-			case <-ctx.Done():
-				return nil, ctx.Err()
+			case <-loadCtx.Done():
+				return nil, loadCtx.Err()
 			}
 
 			var token string
 			if s.taskCache != nil {
 				var cacheErr error
 				// 先登记本次查询的令牌，如果此时有该任务的keytoken则为""
-				token, cacheErr = s.taskCache.BeginFill(ctx, id)
+				token, cacheErr = s.taskCache.BeginFill(loadCtx, id)
 				if cacheErr != nil {
 					log.Printf("领取缓存回填令牌失败：id=%d err=%v", id, cacheErr)
 				}
 			}
-			task, dbErr := s.taskRepository.GetTaskByID(ctx, id)
+			// 这里的ctx有说法，是一个组内进行回源的那一个请求的ctx
+			// task, dbErr := s.taskRepository.GetTaskByID(ctx, id)
+			// 改为独立的ctx
+			task, dbErr := s.taskRepository.GetTaskByID(loadCtx, id)
 			if dbErr != nil && !errors.Is(dbErr, repository.ErrTaskNotFound) {
 				return model.Task{}, dbErr
 			}
@@ -178,51 +207,36 @@ func (s *TaskService) GetTaskByID(
 				if dbErr == nil {
 					cachedTask = &task
 				}
-				if _, cacheErr := s.taskCache.FinishFill(ctx, id, token, cachedTask); cacheErr != nil {
+				if _, cacheErr := s.taskCache.FinishFill(loadCtx, id, token, cachedTask); cacheErr != nil {
 					log.Printf("任务缓存回填失败：id=%d err=%v", id, cacheErr)
 				}
 			}
-
 			return task, dbErr
-
-			// task, err := s.taskRepository.GetTaskByID(ctx, id)
-			// // 这里task可能不存在，如果多次访问不存在task这就是缓存穿透
-			// // 解决方法：既然PostgreSQL确认某个任务不存在，就可以把任务不存这个结果也缓存起来
-			// // 另外一个方案是布隆过滤器
-			// if errors.Is(err, repository.ErrTaskNotFound) {
-			// 	// 判断是否启用了缓存
-			// 	if s.taskCache != nil {
-			// 		// 数据库中task不存在，在cache中缓存一个空值
-			// 		if err := s.taskCache.SetNotFound(ctx, id); err != nil {
-			// 			log.Printf("空值写入缓存失败：%v", err)
-			// 			// return model.Task{}, err  redis宕机时，空值会写入失败，本质上还是任务不存在，
-			// 		}
-			// 	}
-			// 	// / 无论缓存是否写入成功，都保留数据库的“任务不存在”结果。
-			// 	return model.Task{}, err
-			// }
-			// if err != nil {
-			// 	return model.Task{}, err
-			// }
-			// // 数据库查询成功后回填
-			// if s.taskCache != nil {
-			// 	// 将task写进Redis, Redis写入失败不应该影响数据库查询结果
-			// 	if err := s.taskCache.SetEntry(ctx, id, task); err != nil {
-			// 		log.Printf("写入redis失败：%v", err)
-			// 	}
-			// }
-			// return task, nil
 		})
-	if err != nil {
-		return model.Task{}, err
+	select {
+	// 匿名函数Goroutine在后台执行 Dochan，如果此时A超时或者断开，Dochan由于有自己的loadCtx继续查库，但select会检查到ctx.Done()，A返回退出
+	case <-ctx.Done():
+		return model.Task{}, ctx.Err()
+
+	case result := <-resultCh:
+		if err := ctx.Err(); err != nil {
+			return model.Task{}, err
+		}
+
+		if result.Err != nil {
+			return model.Task{}, result.Err
+		}
+
+		task, ok := result.Val.(model.Task)
+		if !ok {
+			return model.Task{}, fmt.Errorf(
+				"singleflight 返回类型异常：%T",
+				result.Val,
+			)
+		}
+
+		return task, nil
 	}
-	task, ok := value.(model.Task)
-	if !ok {
-		return model.Task{}, fmt.Errorf(
-			"singleflight 返回类型异常：%T", value,
-		)
-	}
-	return task, nil
 }
 
 func (s *TaskService) GetAllTasks(
