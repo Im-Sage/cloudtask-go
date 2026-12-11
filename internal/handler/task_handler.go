@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/Im-Sage/cloudtask-go/internal/dto"
+	"github.com/Im-Sage/cloudtask-go/internal/model"
 	"github.com/Im-Sage/cloudtask-go/internal/repository"
 	"github.com/Im-Sage/cloudtask-go/internal/service"
 	"github.com/gin-gonic/gin"
@@ -15,12 +17,22 @@ import (
 
 // 解析请求、调用业务、返回响应
 
+type taskService interface {
+	CreateTask(ctx context.Context, title, description string) (model.Task, error)
+	GetTaskByID(ctx context.Context, id int64) (model.Task, error)
+	GetAllTasks(ctx context.Context, limit, offset int, status string) ([]model.Task, error)
+	UpdateTask(ctx context.Context, id int64, title, status string) (model.Task, error)
+	DeleteTask(ctx context.Context, id int64) error
+	ChangeStatus(ctx context.Context, id int64, newStatus string) error
+	ChangeStatusOptimistic(ctx context.Context, id int64, newStatus string, expectedVersion int64) (model.Task, error)
+}
+
 type TaskHandler struct {
-	taskService *service.TaskService
+	taskService taskService
 	logger      *slog.Logger
 }
 
-func NewTaskHandler(taskService *service.TaskService, loggers ...*slog.Logger) *TaskHandler {
+func NewTaskHandler(taskService taskService, loggers ...*slog.Logger) *TaskHandler {
 	logger := slog.Default()
 	if len(loggers) > 0 && loggers[0] != nil {
 		logger = loggers[0]

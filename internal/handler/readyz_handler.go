@@ -6,14 +6,17 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type HealthHandler struct {
-	pool *pgxpool.Pool
+type databasePinger interface {
+	Ping(ctx context.Context) error
 }
 
-func NewHealthHandler(pool *pgxpool.Pool) *HealthHandler {
+type HealthHandler struct {
+	pool databasePinger
+}
+
+func NewHealthHandler(pool databasePinger) *HealthHandler {
 	return &HealthHandler{
 		pool: pool,
 	}
