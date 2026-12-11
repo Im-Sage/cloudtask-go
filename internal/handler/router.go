@@ -6,14 +6,12 @@ import (
 	"net/http"
 	"runtime/debug"
 
-	"github.com/Im-Sage/cloudtask-go/internal/service"
 	"github.com/gin-gonic/gin"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // 注册Http 路由
 
-func NewRouter(taskService *service.TaskService, pool *pgxpool.Pool, loggers ...*slog.Logger) *gin.Engine {
+func NewRouter(taskService taskService, pool databasePinger, loggers ...*slog.Logger) *gin.Engine {
 	logger := slog.Default()
 	if len(loggers) > 0 && loggers[0] != nil {
 		logger = loggers[0]
