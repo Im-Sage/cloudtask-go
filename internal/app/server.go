@@ -28,9 +28,9 @@ func runServer(logger *slog.Logger, cfg config.Config, router *gin.Engine) error
 	}
 
 	signalCtx, stop := signal.NotifyContext(
-		context.Background(),
-		os.Interrupt,    // Ctrl + C
-		syscall.SIGTERM, // docker stop 或者K8s进行Pod滚动更新等操作时
+		context.Background(), // 提供一个没有截止时间，不会自行取消的父Context
+		os.Interrupt,         // Ctrl + C
+		syscall.SIGTERM,      // docker stop 或者K8s进行Pod滚动更新等操作时
 	)
 	defer stop()
 
@@ -50,6 +50,9 @@ func runServer(logger *slog.Logger, cfg config.Config, router *gin.Engine) error
 		}
 		return nil
 
+	// done := signalCtx.Done()
+	// <-done	这个case就是在等待这个通道被读取。 通道被关闭时结束等待
+	// Go 进程收到了ctrl + C中断信号。`signal.NotifyContext` 内部调用取消函数，关闭 done 通道。
 	case <-signalCtx.Done():
 		// HTTP 服务器是通过显式调用 Server.Shutdown()
 		// 或 Server.Close() 被正常关闭的，

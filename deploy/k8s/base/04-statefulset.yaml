@@ -100,11 +100,13 @@ spec:
             - name: data
               mountPath: /var/lib/postgresql/data
 
+  # Stateful会根据这个模版，为Pod Postgres-0创建data-postgres-0的PVC
   volumeClaimTemplates:
     - metadata:
         name: data
 
       spec:
+        # 指定怎么供给。 谁来提供存储？谁来提供？删除PVC怎么办
         storageClassName: cloudtask-local-retain
 
         accessModes:

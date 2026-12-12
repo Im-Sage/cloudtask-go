@@ -163,6 +163,8 @@ func (s *TaskService) GetTaskByID(
 			// 缓存依然没有命中，查询数据库
 
 			// 使用令牌桶控制每秒的请求速率
+			// 配合singleflight一起使用，100个并发请求只有一个进行回源
+			// 在这里只进行一次回源，只占用一个信号量名额
 			if !s.limiter.Allow() {
 				return nil, repository.ErrRateLimited
 			}

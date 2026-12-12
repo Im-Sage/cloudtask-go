@@ -67,6 +67,9 @@ services:
     # 用于阻止进程通过执行程序获得新的权限，设置合适。
     security_opt: 
       - "no-new-privileges:true"
+      # 执行 docker stop 时，Docker 会先向容器主进程发送 SIGTERM，
+      # 随后进入宽限期；如果宽限期到期进程仍未退出，
+      # Docker 会直接发送 SIGKILL 强制杀死进程。未显式设置时，默认宽限期为 10 秒。
     stop_grace_period: 20s
 
 volumes:

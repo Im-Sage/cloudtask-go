@@ -56,12 +56,6 @@ spec:
                   name: cloudtask-app-secret
                   key: DATABASE_URL
 
-            - name: POSTGRES_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: postgres-secret
-                  key: POSTGRES_PASSWORD
-
             - name: REDIS_PASSWORD
               valueFrom:
                 secretKeyRef:
