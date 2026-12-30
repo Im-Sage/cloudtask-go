@@ -7,10 +7,26 @@ import (
 	"runtime/debug"
 
 	"github.com/gin-gonic/gin"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
-// 注册Http 路由
+// 把Prometheus指标暴露成 /metrics接口，挂载到Gin路由上。
+func RegisterMetrics(
+	router *gin.Engine,
+	gatherer prometheus.Gatherer,
+) {
+	if router == nil || gatherer == nil {
+		return
+	}
 
+	// TODO 1：根据 gatherer 创建 HTTP Handler
+	metricsHandler := promhttp.HandlerFor(gatherer, promhttp.HandlerOpts{})
+	// TODO 2：将 Handler 注册到 GET /metrics
+	router.GET("/metrics", gin.WrapH(metricsHandler))
+}
+
+// 注册Http 路由
 func NewRouter(taskService taskService, pool databasePinger, loggers ...*slog.Logger) *gin.Engine {
 	logger := slog.Default()
 	if len(loggers) > 0 && loggers[0] != nil {
