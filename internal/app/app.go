@@ -9,6 +9,7 @@ import (
 	"github.com/Im-Sage/cloudtask-go/internal/config"
 	"github.com/Im-Sage/cloudtask-go/internal/database"
 	"github.com/Im-Sage/cloudtask-go/internal/handler"
+	"github.com/Im-Sage/cloudtask-go/internal/metrics"
 	"github.com/Im-Sage/cloudtask-go/internal/repository"
 	"github.com/Im-Sage/cloudtask-go/internal/service"
 	"github.com/redis/go-redis/v9"
@@ -62,7 +63,14 @@ func Run(logger *slog.Logger) error {
 	// 多副本环境暂时禁用 Bloom，避免过滤器同步和跨存储一致性问题导致误拦截。
 	taskService := service.NewTaskService(taskRepository, taskCache, nil, logger)
 
+	// TODO：初始化 Registry
+	reg := metrics.NewRegistry()
+
 	router := handler.NewRouter(taskService, pool, logger)
+
+	// TODO：注册 /metrics 接口
+
+	handler.RegisterMetrics(router, reg)
 
 	appLogger.Info("准备启动 HTTP 服务", "addr", cfg.HTTP.Addr)
 	return runServer(appLogger, cfg, router)
