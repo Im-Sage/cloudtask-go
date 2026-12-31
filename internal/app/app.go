@@ -58,17 +58,16 @@ func Run(logger *slog.Logger) error {
 			"error", err)
 	}
 
+	reg := metrics.NewRegistry()
+	httpMetrics := metrics.NewHTTPMetrics(reg)
+	serviceMetrics := metrics.NewServiceMetrics(reg)
+
 	taskRepository := repository.NewTaskRepository(pool)
 	taskCache := cache.NewTaskCache(rdb)
 	// 多副本环境暂时禁用 Bloom，避免过滤器同步和跨存储一致性问题导致误拦截。
-	taskService := service.NewTaskService(taskRepository, taskCache, nil, logger)
+	taskService := service.NewTaskServiceWithMetrics(taskRepository, taskCache, nil, serviceMetrics, logger)
 
-	// TODO：初始化 Registry
-	reg := metrics.NewRegistry()
-
-	router := handler.NewRouter(taskService, pool, logger)
-
-	// TODO：注册 /metrics 接口
+	router := handler.NewRouterWithMetrics(taskService, pool, httpMetrics, logger)
 
 	handler.RegisterMetrics(router, reg)
 

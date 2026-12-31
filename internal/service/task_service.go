@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Im-Sage/cloudtask-go/internal/cache"
+	"github.com/Im-Sage/cloudtask-go/internal/metrics"
 	"github.com/Im-Sage/cloudtask-go/internal/model"
 	"github.com/Im-Sage/cloudtask-go/internal/repository"
 	"golang.org/x/sync/singleflight"
@@ -27,10 +29,18 @@ type taskStore interface {
 	ChangeStatusOptimistic(ctx context.Context, id int64, newStatus string, expectedVersion int64) (model.Task, error)
 }
 
+type taskCache interface {
+	GetResult(ctx context.Context, id int64) (cache.TaskCacheResult, error)
+	BeginFill(ctx context.Context, id int64) (string, error)
+	FinishFill(ctx context.Context, id int64, token string, task *model.Task) (bool, error)
+	DeleteTask(ctx context.Context, id int64) error
+}
+
 type TaskService struct {
 	taskRepository taskStore
-	taskCache      *cache.TaskCache
+	taskCache      taskCache
 	taskBloom      *cache.TaskBloom
+	metrics        *metrics.ServiceMetrics
 	logger         *slog.Logger
 	loadGroup      singleflight.Group
 	// 这里使用信号量限制同时执行的数量,必须作为共享变量，要不然每个请求都将构建一个管道
@@ -40,18 +50,32 @@ type TaskService struct {
 
 func NewTaskService(
 	taskRepository taskStore,
-	taskCache *cache.TaskCache,
+	taskCache taskCache,
 	taskBloom *cache.TaskBloom,
 	loggers ...*slog.Logger,
 ) *TaskService {
+	return NewTaskServiceWithMetrics(taskRepository, taskCache, taskBloom, nil, loggers...)
+}
+
+func NewTaskServiceWithMetrics(
+	taskRepository taskStore,
+	tc taskCache,
+	taskBloom *cache.TaskBloom,
+	serviceMetrics *metrics.ServiceMetrics,
+	loggers ...*slog.Logger,
+) *TaskService {
+	if concrete, ok := tc.(*cache.TaskCache); ok && concrete == nil {
+		tc = nil
+	}
 	logger := slog.Default()
 	if len(loggers) > 0 && loggers[0] != nil {
 		logger = loggers[0]
 	}
 	return &TaskService{
 		taskRepository: taskRepository,
-		taskCache:      taskCache,
+		taskCache:      tc,
 		taskBloom:      taskBloom,
+		metrics:        serviceMetrics,
 		logger:         logger.With("component", "service"),
 		slots:          make(chan struct{}, 10),
 		limiter:        rate.NewLimiter(rate.Limit(10), 5),
@@ -116,14 +140,19 @@ func (s *TaskService) GetTaskByID(
 	if s.taskCache != nil {
 		cacheResult, err := s.taskCache.GetResult(cacheCtx, id)
 		if err != nil {
+			s.metrics.RecordCacheRequest(metrics.CacheResultError)
 			// redis连接对象存在，但本次缓存操作失败
 			s.logger.WarnContext(cacheCtx, "读取任务缓存失败", "task_id", id, "error", err)
 		} else if cacheResult.Hit {
 			// 空值缓存时，exits为false，若不对exits作判断，则当成查询成功，会返回200和空任务
 			if !cacheResult.Exists {
+				s.metrics.RecordCacheRequest(metrics.CacheResultNegativeHit)
 				return model.Task{}, repository.ErrTaskNotFound
 			}
+			s.metrics.RecordCacheRequest(metrics.CacheResultHit)
 			return cacheResult.Task, nil
+		} else {
+			s.metrics.RecordCacheRequest(metrics.CacheResultMiss)
 		}
 	}
 
@@ -134,9 +163,12 @@ func (s *TaskService) GetTaskByID(
 	// 未命中则准备开始回源
 	// 使用singleflight解决缓存击穿问题，singleflight的顺序是先检查缓存再查数据库
 	key := fmt.Sprintf("task:%d", id)
+	var isLeader atomic.Bool
 	resultCh := s.loadGroup.DoChan(key,
 		// goroutine 执行匿名函数，直接返回resultCh
 		func() (interface{}, error) {
+			isLeader.Store(true)
+			s.metrics.RecordSingleflightCall(metrics.SingleflightResultLeader)
 			// 共享回源使用独立的生命周期
 			loadCtx, cancel := context.WithTimeout(
 				context.WithoutCancel(ctx),
@@ -166,6 +198,7 @@ func (s *TaskService) GetTaskByID(
 			// 配合singleflight一起使用，100个并发请求只有一个进行回源
 			// 在这里只进行一次回源，只占用一个信号量名额
 			if !s.limiter.Allow() {
+				s.metrics.RecordRateLimitRejected(metrics.RateLimitResourceTaskReadOrigin)
 				return nil, repository.ErrRateLimited
 			}
 
@@ -173,9 +206,11 @@ func (s *TaskService) GetTaskByID(
 			// 往 slots 放一个空结构体，就是占一个回源名额；从 slots 取走一个，就是还一个名额。
 			select {
 			case s.slots <- struct{}{}: // 获取名额
+				s.metrics.IncDBLoadSlot()
 				// 等singleflight的回调退出时执行
 				defer func() {
 					<-s.slots
+					s.metrics.DecDBLoadSlot()
 				}()
 				if err := loadCtx.Err(); err != nil { // 防止有空位和context超时 同时就绪的情况
 					return nil, err
@@ -190,7 +225,10 @@ func (s *TaskService) GetTaskByID(
 				// 先登记本次查询的令牌，如果此时有该任务的keytoken则为""
 				token, cacheErr = s.taskCache.BeginFill(loadCtx, id)
 				if cacheErr != nil {
+					s.metrics.RecordCacheFill(metrics.CacheFillError)
 					s.logger.WarnContext(loadCtx, "领取缓存回填令牌失败", "task_id", id, "error", cacheErr)
+				} else if token == "" {
+					s.metrics.RecordCacheFill(metrics.CacheFillSkipped)
 				}
 			}
 			task, dbErr := s.taskRepository.GetTaskByID(loadCtx, id)
@@ -204,8 +242,14 @@ func (s *TaskService) GetTaskByID(
 				if dbErr == nil {
 					cachedTask = &task
 				}
-				if _, cacheErr := s.taskCache.FinishFill(loadCtx, id, token, cachedTask); cacheErr != nil {
+				written, cacheErr := s.taskCache.FinishFill(loadCtx, id, token, cachedTask)
+				if cacheErr != nil {
+					s.metrics.RecordCacheFill(metrics.CacheFillError)
 					s.logger.WarnContext(loadCtx, "回填任务缓存失败", "task_id", id, "error", cacheErr)
+				} else if written {
+					s.metrics.RecordCacheFill(metrics.CacheFillFilled)
+				} else {
+					s.metrics.RecordCacheFill(metrics.CacheFillAborted)
 				}
 			}
 			return task, dbErr
@@ -216,6 +260,9 @@ func (s *TaskService) GetTaskByID(
 		return model.Task{}, ctx.Err()
 
 	case result := <-resultCh:
+		if !isLeader.Load() {
+			s.metrics.RecordSingleflightCall(metrics.SingleflightResultShared)
+		}
 		if err := ctx.Err(); err != nil {
 			return model.Task{}, err
 		}
@@ -328,6 +375,9 @@ func (s *TaskService) ChangeStatusOptimistic(ctx context.Context, id int64, newS
 	task, err := s.taskRepository.ChangeStatusOptimistic(ctx, id, newStatus, expectedVersion)
 
 	if err != nil {
+		if errors.Is(err, repository.ErrVersionConflict) {
+			s.metrics.RecordOptimisticLockConflict(metrics.OptimisticLockOpChangeStatus)
+		}
 		return model.Task{}, err
 	}
 
