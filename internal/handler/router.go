@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"runtime/debug"
 
+	"github.com/Im-Sage/cloudtask-go/internal/metrics"
 	"github.com/gin-gonic/gin"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -28,12 +29,23 @@ func RegisterMetrics(
 
 // 注册Http 路由
 func NewRouter(taskService taskService, pool databasePinger, loggers ...*slog.Logger) *gin.Engine {
+	return NewRouterWithMetrics(taskService, pool, nil, loggers...)
+}
+
+// NewRouterWithMetrics 注册 Http 路由并在最外层挂载 HTTP 指标中间件。
+func NewRouterWithMetrics(
+	taskService taskService,
+	pool databasePinger,
+	httpMetrics *metrics.HTTPMetrics,
+	loggers ...*slog.Logger,
+) *gin.Engine {
 	logger := slog.Default()
 	if len(loggers) > 0 && loggers[0] != nil {
 		logger = loggers[0]
 	}
 	recoveryLogger := logger.With("component", "router")
 	router := gin.New()
+	router.Use(MetricsMiddleware(httpMetrics))
 	router.Use(gin.CustomRecoveryWithWriter(nil, func(c *gin.Context, recovered any) {
 		// Panic 值可能包含请求数据，只记录它的类型。
 		recoveryLogger.ErrorContext(c.Request.Context(), "HTTP 请求发生 panic",
